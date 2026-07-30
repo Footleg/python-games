@@ -169,21 +169,27 @@ class AsteroidsGame:
         self.KEY_START = hardware.KEY_START
         self.KEY_FIRE = hardware.KEY_FIRE
         self.KEY_RUN = hardware.KEY_RUN
+
+        # Game performance flags
+        self._title_frm_count = 0
+        self._fps_tracked = 0
+        self.title_fps = 0
         
         # Game parameters affecting difficulty. Some depend on screen area
-        self.asteroid_max_size = int(sqrt(hardware.width / 30))
-        self.initial_asteroids = max(1, hardware.width // (50 * 2**(self.asteroid_max_size-2)))
-        self.asteroid_inc = max(self.initial_asteroids // 2, 1)
-        self.max_asteroids = (self.initial_asteroids + self.asteroid_inc * 10) * self.asteroid_max_size # Max 10 levels
+        self.asteroid_max_size = min(7, int(((hardware.width * hardware.height)**0.25 / 5)))
+        self.initial_asteroids = max(1,int(((hardware.width * hardware.height)**0.5 / 300)))
+        self.max_asteroids = int((max(2, int(sqrt(hardware.width * hardware.height) // (50 * 2**(self.asteroid_max_size-2))))) * (2**self.asteroid_max_size) * 8)
         self.max_missiles = hardware.width // 40
         self.hitbox_debug = False
-        self.hitbox_scale = 0.9 # 1.0 is exact mean object size
+        self.hitbox_scale = 0.95 # 1.0 is exact mean object size
+        self.initial_lives = 3 # Initial number of lives
 
         # Game state
         self.game_mode = GAME_MODE.TITLE
         self.title_frame = 0
         self.big_score_frame = 0
         self.score = Score()
+        self.addingRocks = True
 
         # Single objects
         self.ship = self._init_obj([0, 140, 220, 0], [3, 3, 3, 3], 8, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE)
@@ -195,7 +201,7 @@ class AsteroidsGame:
         self.rocks = []                # asteroid point list
         self.expPnts = []              # explode point list
         self.exhausty = []             # exhaust list
-        self.asteroid = []             # big asteroids
+        self.asteroids = []            # asteroids list
         self.titleLetts = []           # title letters
         self.over_list = []            # game over text
         self.score_list = []           # score digit objects
@@ -213,6 +219,9 @@ class AsteroidsGame:
         
         # Game counters and state
         self.gticks = 0
+        self.last_payload_count_tick = 0
+        self.total_rock_payload = 0
+        self.peak_rock_payload = 0
         self.rfire = 0 # Counts frames since a shot was last fired
         self.demo = 0                  # 1 = demo mode
         self.num_asteroids = self.initial_asteroids    # number of asteroids to start level
@@ -228,19 +237,19 @@ class AsteroidsGame:
             self.green_shades.append(self.display.color_from_rgb(0, shade, 0))
             self.yellow_shades.append(self.display.color_from_rgb(shade, shade, 0))
     
-    def _perimeter(self, obj, xmax, ymax):
-        """Return x,y on the perimeter of x,y."""
-        x = randint(0, xmax)
-        y = randint(0, ymax)
-        p = randint(0, xmax * 2 + ymax * 2)
-        if p < ymax:
+    def _perimeter(self, obj):
+        """Sets the postion of an object randomly on the perimeter of the play area."""
+        x = randint(0, self.MAX_X)
+        y = randint(0, self.MAX_Y)
+        p = randint(0, self.MAX_X * 2 + self.MAX_Y * 2)
+        if p < self.MAX_Y:
             x = 0
-        elif p > xmax * 2 + ymax:
-            x = xmax
-        elif p < xmax + ymax:
+        elif p > self.MAX_X * 2 + self.MAX_Y:
+            x = self.MAX_X
+        elif p < self.MAX_X + self.MAX_Y:
             y = 0
         else:
-            y = ymax
+            y = self.MAX_Y
         obj.x = x
         obj.y = y
     
@@ -307,12 +316,16 @@ class AsteroidsGame:
                     # Stop enlarging letters
                     i.tumble = 0
                     
-                self._draw_object(i, False)
+                self._update_object(i, False)
                 offset_x += 1
             
             if still_growing:
                 # Take off frame count as letters are still growing
                 self.title_frame -= 1
+                if self.title_fps == 0:
+                    # Capture fps to calc average during title sequence
+                    self._fps_tracked += self.fps
+                    self._title_frm_count += 1
         elif self.lett_exp_idx < len(objs):
             # Letters still to explode
             i = objs[self.lett_exp_idx]
@@ -325,7 +338,7 @@ class AsteroidsGame:
                 self.lett_exp_next += 1
                 # Wipe letter out
                 i.size = 0
-                self._draw_object(i, False)
+                self._update_object(i, False)
             else:
                 # Iterate explosion one frame
                 if i.exp < 10:
@@ -338,7 +351,7 @@ class AsteroidsGame:
                             # Last letter to explode, so wipe big score and display start message
                             self.display.fill_rect(self.MAXSCREEN_X * 2 // 10, self.MAXSCREEN_Y * 9 // 16, 
                                                    self.MAXSCREEN_X * 6 // 10, self.MAXSCREEN_Y * 5 // 16, self.display.black)
-                            self.display.text("Press Start", self.MAXSCREEN_X // 3, self.MAXSCREEN_Y * 5 // 8, self.display.white)
+                            self.display.text("Press Start", self.MAXSCREEN_X // 2 - 50, self.MAXSCREEN_Y * 5 // 8, self.display.white)
                         else:
                             # Game Over sequence ends, show score
                             self._show_big_score()
@@ -397,7 +410,7 @@ class AsteroidsGame:
         while num > 0:
             digit = num % 10
             self.score_list[digit].x = self.MAX_X * 21 // 32 - places
-            self._draw_object(self.score_list[digit], False)
+            self._update_object(self.score_list[digit], False)
             num //= 10
             places += 30 * self.SCALE
 
@@ -411,7 +424,7 @@ class AsteroidsGame:
         self.over_list[1].back_colour = self.display.black # Black for first draw so old position is erased
         for i in range(0, self.score.lives):
             self.over_list[1].x -= self.SCALE * 20
-            self._draw_object(self.over_list[1], False)
+            self._update_object(self.over_list[1], False)
             # Set back colour to match front so that it acts as a stamp as marker is drawn next
             self.over_list[1].back_colour = self.over_list[1].colour
 
@@ -428,11 +441,17 @@ class AsteroidsGame:
         """Reset the game state"""
         self.score.value = 0
         self.score.places = 0
-        self.score.lives = 3 # Initial number of lives
+        self.score.lives = self.initial_lives
+        self.peak_rock_payload = 0
         self.num_asteroids = self.initial_asteroids    # number of asteroids to start level
         self._reset_asteroids() # This sets asteroid_count
         self._init_stars() # Stop stars motion if points have been used for explosions
         self.score.show = False
+        # On first game start, calculate performance on this hardware
+        if self.title_fps == 0:
+            # Calc mean title fps
+            self.title_fps = self._fps_tracked // self._title_frm_count
+
         # Set up letter A from GAMEOVER to act as a lives indicator
         self.over_list[1].size = self.SCALE * 8 // 10
         self.over_list[1].y = self.SCALE * 20 #30000
@@ -466,33 +485,39 @@ class AsteroidsGame:
                 degs[len(degs)-1] = 0
             else:
                 degs.append(0)
-            self.asteroid.append(self._init_obj(degs,
+            self.asteroids.append(self._init_obj(degs,
                                                 [14] + [randint(12, 17) for _ in range(len(degs) - 2)] + [14],
                                                 len(degs)*2, rotn[randint(0, 5)], 0, 0, 3 * self.SCALE + 1))
-            self.asteroid[j].scale = 0.5
-            self._perimeter(self.asteroid[j], self.MAX_X, self.MAX_Y)
-            self.asteroid[j].ax = randint(-40, 40) * 40
-            self.asteroid[j].ay = randint(-40, 40) * 40
+            self.asteroids[j].scale = 0.5
+            self._perimeter(self.asteroids[j])
+            self.asteroids[j].ax = randint(-40, 40) * 40
+            self.asteroids[j].ay = randint(-40, 40) * 40
             if j >= self.num_asteroids:
-                self.asteroid[j].active = False
+                self.asteroids[j].active = False
     
     def _reset_asteroids(self):
         """Reset asteroids."""
         # Deactivate all asteroids
-        for i in self.asteroid:
+        for i in self.asteroids:
             i.active = False
         # Activate and initialise the new set for the level
         for i in range(0, self.num_asteroids):
-            self.asteroid[i].active = True
-            self._perimeter(self.asteroid[i], self.MAX_X, self.MAX_Y)
-            self.asteroid[i].size = self.SCALE * self.asteroid_max_size + 1
-            self.asteroid[i].calc_coll(self.hitbox_scale)
-            self.asteroid[i].tumble = rotn[randint(0, 5)]
-            self.asteroid[i].exp = 0
-            self.asteroid[i].ax = randint(-40, 40) * 20
-            self.asteroid[i].ay = randint(-40, 40) * 20
+            self._init_asteroid(self.asteroids[i])
         self.asteroid_count = self.num_asteroids
         self.active_asteroids = self.num_asteroids
+
+    def _init_asteroid(self, obj):
+        """Set initial parameters for a newly created asteroid."""
+        obj.active = True
+        self._perimeter(obj)
+        obj.size = self.SCALE * self.asteroid_max_size + 1
+        obj.calc_coll(self.hitbox_scale)
+        obj.tumble = rotn[randint(0, 5)]
+        obj.exp = 0
+        obj.ax = randint(-40, 40) * 20
+        obj.ay = randint(-40, 40) * 20
+
+        return obj.size
     
     def _new_ship(self):
         """Reset ship to start position."""
@@ -583,32 +608,35 @@ class AsteroidsGame:
         # Draw object lines
         for i in range(0, obj.pts - 2, 2):
             self._draw_line(obj.pt[i].x, obj.pt[i].y, obj.pt[i + 1].x, obj.pt[i + 1].y, colour)
-            # Draw copy if wrapping over screen boundary
-            if wrap_x_min and (obj.pt[i].x < 0 or obj.pt[i + 1].x < 0):
-                self._draw_line(obj.pt[i].x + self.MAX_X, obj.pt[i].y, obj.pt[i + 1].x + self.MAX_X, obj.pt[i + 1].y, colour)
-            elif wrap_x_max and (obj.pt[i].x > self.MAX_X or obj.pt[i + 1].x > self.MAX_X):
-                self._draw_line(obj.pt[i].x - self.MAX_X, obj.pt[i].y, obj.pt[i + 1].x - self.MAX_X, obj.pt[i + 1].y, colour)
-            if wrap_y_min and (obj.pt[i].y < 0 or obj.pt[i + 1].y < 0):
-                self._draw_line(obj.pt[i].x, obj.pt[i].y + self.MAX_Y, obj.pt[i + 1].x, obj.pt[i + 1].y + self.MAX_Y, colour)
-            elif wrap_y_max and (obj.pt[i].y > self.MAX_Y or obj.pt[i + 1].y > self.MAX_Y):
-                self._draw_line(obj.pt[i].x, obj.pt[i].y - self.MAX_Y, obj.pt[i + 1].x, obj.pt[i + 1].y - self.MAX_Y, colour)
-            # Consider corner cases also
-            if wrap_x_min and wrap_y_min and (obj.pt[i].x < 0 or obj.pt[i + 1].x < 0 or obj.pt[i].y < 0 or obj.pt[i + 1].y < 0):
-                self._draw_line(obj.pt[i].x + self.MAX_X, obj.pt[i].y + self.MAX_Y, obj.pt[i + 1].x + self.MAX_X, obj.pt[i + 1].y + self.MAX_Y, colour)
-            elif wrap_x_min and wrap_y_max and (obj.pt[i].x < 0 or obj.pt[i + 1].x < 0 or obj.pt[i].y > self.MAX_Y or obj.pt[i + 1].y > self.MAX_Y):
-                self._draw_line(obj.pt[i].x + self.MAX_X, obj.pt[i].y - self.MAX_Y, obj.pt[i + 1].x + self.MAX_X, obj.pt[i + 1].y - self.MAX_Y, colour)
-            elif wrap_x_max and wrap_y_min and (obj.pt[i].x > self.MAX_X or obj.pt[i + 1].x > self.MAX_X or obj.pt[i].y < 0 or obj.pt[i + 1].y < 0):
-                self._draw_line(obj.pt[i].x - self.MAX_X, obj.pt[i].y + self.MAX_Y, obj.pt[i + 1].x - self.MAX_X, obj.pt[i + 1].y + self.MAX_Y, colour)
-            elif wrap_x_max and wrap_y_max and (obj.pt[i].x > self.MAX_X or obj.pt[i + 1].x > self.MAX_X or obj.pt[i].y > self.MAX_Y or obj.pt[i + 1].y > self.MAX_Y):
-                self._draw_line(obj.pt[i].x - self.MAX_X, obj.pt[i].y - self.MAX_Y, obj.pt[i + 1].x - self.MAX_X, obj.pt[i + 1].y - self.MAX_Y, colour)
+
+            if self.title_fps > 22:
+                # Draw copy if wrapping over screen boundary
+                if wrap_x_min and (obj.pt[i].x < 0 or obj.pt[i + 1].x < 0):
+                    self._draw_line(obj.pt[i].x + self.MAX_X, obj.pt[i].y, obj.pt[i + 1].x + self.MAX_X, obj.pt[i + 1].y, colour)
+                elif wrap_x_max and (obj.pt[i].x > self.MAX_X or obj.pt[i + 1].x > self.MAX_X):
+                    self._draw_line(obj.pt[i].x - self.MAX_X, obj.pt[i].y, obj.pt[i + 1].x - self.MAX_X, obj.pt[i + 1].y, colour)
+                if wrap_y_min and (obj.pt[i].y < 0 or obj.pt[i + 1].y < 0):
+                    self._draw_line(obj.pt[i].x, obj.pt[i].y + self.MAX_Y, obj.pt[i + 1].x, obj.pt[i + 1].y + self.MAX_Y, colour)
+                elif wrap_y_max and (obj.pt[i].y > self.MAX_Y or obj.pt[i + 1].y > self.MAX_Y):
+                    self._draw_line(obj.pt[i].x, obj.pt[i].y - self.MAX_Y, obj.pt[i + 1].x, obj.pt[i + 1].y - self.MAX_Y, colour)
+                # Consider corner cases also
+                if wrap_x_min and wrap_y_min and (obj.pt[i].x < 0 or obj.pt[i + 1].x < 0 or obj.pt[i].y < 0 or obj.pt[i + 1].y < 0):
+                    self._draw_line(obj.pt[i].x + self.MAX_X, obj.pt[i].y + self.MAX_Y, obj.pt[i + 1].x + self.MAX_X, obj.pt[i + 1].y + self.MAX_Y, colour)
+                elif wrap_x_min and wrap_y_max and (obj.pt[i].x < 0 or obj.pt[i + 1].x < 0 or obj.pt[i].y > self.MAX_Y or obj.pt[i + 1].y > self.MAX_Y):
+                    self._draw_line(obj.pt[i].x + self.MAX_X, obj.pt[i].y - self.MAX_Y, obj.pt[i + 1].x + self.MAX_X, obj.pt[i + 1].y - self.MAX_Y, colour)
+                elif wrap_x_max and wrap_y_min and (obj.pt[i].x > self.MAX_X or obj.pt[i + 1].x > self.MAX_X or obj.pt[i].y < 0 or obj.pt[i + 1].y < 0):
+                    self._draw_line(obj.pt[i].x - self.MAX_X, obj.pt[i].y + self.MAX_Y, obj.pt[i + 1].x - self.MAX_X, obj.pt[i + 1].y + self.MAX_Y, colour)
+                elif wrap_x_max and wrap_y_max and (obj.pt[i].x > self.MAX_X or obj.pt[i + 1].x > self.MAX_X or obj.pt[i].y > self.MAX_Y or obj.pt[i + 1].y > self.MAX_Y):
+                    self._draw_line(obj.pt[i].x - self.MAX_X, obj.pt[i].y - self.MAX_Y, obj.pt[i + 1].x - self.MAX_X, obj.pt[i + 1].y - self.MAX_Y, colour)
 
    
-    def _draw_object(self, obj, explode, hitbox=False):
-        """Draw game object."""
+    def _update_object(self, obj, explode, hitbox=False):
+        """Blank out game object, move it and redraw it."""
         self._draw_object_lines(obj, hitbox, obj.back_colour)
         if (obj.exp > -1 and obj.tumble == 0) or (obj.size > 0 and obj.tumble != 0) or self.score.show:
             self._move_object(obj, explode)
             c = obj.colour
+            # Show ship in red if damage protection on (ship is determined by object being green)
             if self.ship.damage == False and obj.colour == self.display.green:
                 c = self.display.red
             if obj.exp > 30:
@@ -633,8 +661,9 @@ class AsteroidsGame:
         if not obj.active:
             return
         if obj.tumble != 0:
-            obj.x += obj.ax * self.asteroid_count // 2
-            obj.y += obj.ay * self.asteroid_count // 2
+            # Asteroid speed increment increases with number of asteroids on screen
+            obj.x += obj.ax * self.asteroid_count // 6
+            obj.y += obj.ay * self.asteroid_count // 6
         else:
             obj.x += obj.ax
             obj.y += obj.ay
@@ -677,7 +706,11 @@ class AsteroidsGame:
     
     def _init_exhaust(self):
         """Initialize exhaust particles."""
-        if self.fps > 20 or (self.fps > 18 and self.active_exhaust < 20) or (self.fps > 16 and self.active_exhaust < 10):  
+        if (self.fps > 20 
+            or (self.fps > 18 and self.active_exhaust < 20) 
+            or (self.fps > 16 and self.active_exhaust < 10) 
+            or (self.fps > 10 and self.active_exhaust < 4)
+            ):  
             i = 0
             for j in range(0, len(self.exhausty), 2):
                 if i == len(self.exhausty) - 2:
@@ -785,9 +818,43 @@ class AsteroidsGame:
                 if objs[i].ay < 1000:
                     objs[i].ay += 200
                 objs[i].size = objs[last].size
+                objs[i].tumble = rotn[randint(0, 5)]
                 objs[i].calc_coll(self.hitbox_scale)
                 objs[i].exp = 0
                 return
+    
+    def _new_asteroid(self, objs):
+        """Spawn a new asteroid from outer space."""
+        for i in range(len(objs)):
+            if objs[i].active == False:
+                size = self._init_asteroid(objs[i])
+                return size
+    
+    def _calc_total_rock_payload(self):
+        """ Calculates the maximum potential number of small asteroids the current field 
+            could generate if all live asteroids were split down to the smallest size.
+        """
+        curr_rock_payload = 0
+        for j in range(0, len(self.asteroids)):
+            # Only count active asteroids which are not exploding
+            if self.asteroids[j].active and self.asteroids[j].exp == 0:
+                # Add number of potential small asteroids this one could spawn
+                curr_rock_payload += 2 ** (self.asteroids[j].size // self.SCALE)
+
+        curr_rock_payload = curr_rock_payload // 2 # 1 rock scores 2, so divide by 2
+
+        # Update peak payload if current payload exceeds it
+        if curr_rock_payload > self.peak_rock_payload:
+            self.peak_rock_payload = curr_rock_payload
+
+        self.last_payload_count_tick = self.display.ticks_ms()
+
+        return curr_rock_payload
+            
+    def _object_distance(self, obj1, obj2):
+        """Calculate the distance between two objects."""
+        sep = sqrt((obj1.x - obj2.x) ** 2 + (obj1.y - obj2.y) ** 2)
+        return sep
     
     def _move_miss_new(self):
         """Move missiles and check collisions."""
@@ -808,55 +875,110 @@ class AsteroidsGame:
                     c = self.display.white
                 self._draw_point(self.bullets[i].x, self.bullets[i].y, c)
                 # Check asteroids for collision with bullet
-                for j in range(0, len(self.asteroid)):
-                    if (self.asteroid[j].active and self.bullets[i].active and
-                        self.bullets[i].x < self.asteroid[j].x + self.asteroid[j].coll and 
-                        self.bullets[i].x > self.asteroid[j].x - self.asteroid[j].coll and 
-                        self.bullets[i].y < self.asteroid[j].y + self.asteroid[j].coll and 
-                        self.bullets[i].y > self.asteroid[j].y - self.asteroid[j].coll and 
-                        self.asteroid[j].size > 0 and 
-                        self.asteroid[j].exp == 0 and 
-                        self.ship.damage
+                for j in range(0, len(self.asteroids)):
+                    if (self.asteroids[j].active and self.bullets[i].active and
+                        self.asteroids[j].size > 0 and 
+                        self.asteroids[j].exp == 0
                     ):
-                        # Asteroid missile collision
-                        self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
-                        self.score.value += scoring[self.asteroid[j].size // self.SCALE]
-                        self.asteroid[j].size -= self.SCALE
-                        if self.asteroid[j].size > 100:
-                            self._spawn_asteroid(self.asteroid, j)
-                            self._spawn_asteroid(self.asteroid, j)
-                        self.asteroid[j].exp = 1
-                        self.asteroid[j].tumble = 0
-                        self.asteroid[j].ax = 0
-                        self.asteroid[j].ay = 0
-                        if self.hitbox_debug:
-                            # Erase hitbox as asteroid is destroyed
-                            self._draw_circle(self.asteroid[j].x, self.asteroid[j].y, self.asteroid[j].coll, self.asteroid[j].back_colour)
-                        self.bullets[i].active = False
+                        # Conditions met for active asteroid and missile
+                        impact = self._check_object_collision(self.bullets[i],self.asteroids[j])
+
+                        if impact:
+                            # Asteroid missile collision
+                            self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
+                            self.score.value += scoring[self.asteroids[j].size // self.SCALE]
+                            self.asteroids[j].size -= self.SCALE
+                            if self.asteroids[j].size > 100:
+                                self._spawn_asteroid(self.asteroids, j)
+                                self._spawn_asteroid(self.asteroids, j)
+                            self.asteroids[j].exp = 1
+                            self.asteroids[j].tumble = 0
+                            self.asteroids[j].ax = 0
+                            self.asteroids[j].ay = 0
+                            if self.hitbox_debug:
+                                # Erase hitbox as asteroid is destroyed
+                                self._draw_circle(self.asteroids[j].x, self.asteroids[j].y, self.asteroids[j].coll, self.asteroids[j].back_colour)
+                            self.bullets[i].active = False
             else:
                 self.bullets[i].active = False
     
-    def _move_asteroid(self):
+    def _check_object_collision(self, obj1, obj2):
+        impact = False
+
+        # Cases 0 = no wrap, 1=wrap in x only, 2=wrap in y only, 3=wrap in both
+        case = 0
+        doCheck = True
+        while impact == False and case < 4:
+            # Test if objects are close enough in either x or y for potential collision
+            if (doCheck
+                and abs(obj1.x - obj2.x) < obj2.coll
+                and abs(obj1.y - obj2.y) < obj2.coll  
+            ):
+                # Check objects for collision by centre to centre separation distance
+                impact = self._object_distance(obj1, obj2) < obj2.coll
+
+            # Check wrapping cases if no impact
+            doCheck = False
+            if impact == False:
+                if case == 0:
+                    # No hit without wrapping. Check if obj2 is to be considered for wrapping
+                    if self.title_fps < 22 or (obj2.x - obj2.coll >= 0
+                        and obj2.x + obj2.coll <= self.MAX_X
+                        and obj2.y - obj2.coll >= 0
+                        and obj2.y + obj2.coll <= self.MAX_Y
+                    ):
+                        # No wrapping to consider, so not a hit
+                        case = 4
+                else:
+                    if case == 1 or case > 2:
+                        # Wrap in x if near screen edge
+                        if obj2.x - obj2.coll < 0:
+                            # Wraps to right side of screen
+                            obj2.x = obj2.x + self.MAX_X
+                            doCheck = case == 1 # Only check if only wrapping x
+                        elif obj2.x + obj2.coll > self.MAX_X:
+                            # Wrap to left side of screen
+                            obj2.x = obj2.x - self.MAX_X
+                            doCheck = case == 1 # Only check if only wrapping x
+                    if case >= 2:
+                        # Wrap in y if near screen edge
+                        if obj2.y - obj2.coll < 0:
+                            # Wraps to bottom of screen
+                            obj2.y = obj2.y + self.MAX_Y
+                            doCheck = True
+                        elif obj2.y + obj2.coll > self.MAX_Y:
+                            # Wrap to top of screen
+                            obj2.y = obj2.y - self.MAX_Y
+                            doCheck = True
+                case += 1
+
+        return impact
+
+    def _move_asteroids(self):
         """Move asteroids and check collisions with ship."""
         self.asteroid_count = 0
-        for i in range(0, len(self.asteroid)):
-            self.asteroid_count += (self.asteroid[i].active == True)
-            if self.asteroid[i].active:
-                if self.asteroid[i].exp > 0:
-                    self.asteroid[i].exp += 1
-                self._draw_object(self.asteroid[i], (self.asteroid[i].exp > 0), self.hitbox_debug)
+        for i in range(0, len(self.asteroids)):
+            self.asteroid_count += (self.asteroids[i].active == True)
+            if self.asteroids[i].active:
+                if self.asteroids[i].exp > 0:
+                    self.asteroids[i].exp += 1
+                self._update_object(self.asteroids[i], (self.asteroids[i].exp > 0), self.hitbox_debug)
                 if (self.ship.damage and self.ship.exp == 0 and 
-                    self.ship.x < self.asteroid[i].x + self.asteroid[i].coll and 
-                    self.ship.x > self.asteroid[i].x - self.asteroid[i].coll and 
-                    self.ship.y < self.asteroid[i].y + self.asteroid[i].coll and 
-                    self.ship.y > self.asteroid[i].y - self.asteroid[i].coll and 
-                    self.asteroid[i].exp == 0):
+                    self.ship.x < self.asteroids[i].x + self.asteroids[i].coll and 
+                    self.ship.x > self.asteroids[i].x - self.asteroids[i].coll and 
+                    self.ship.y < self.asteroids[i].y + self.asteroids[i].coll and 
+                    self.ship.y > self.asteroids[i].y - self.asteroids[i].coll and 
+                    self.asteroids[i].exp == 0):
                     # Start ship explosion
                     self.ship.exp = 1
-                if self.asteroid[i].size < 1 or self.asteroid[i].exp > 59:
-                    self._draw_object(self.asteroid[i], True)
-                    self.asteroid[i].active = False
-                    self.asteroid[i].exp = 0
+                # Terminate asteroid explosion if slow frame rate
+                if (self.fps < 14 and self.asteroids[i].exp > 8):
+                    self.asteroids[i].exp = 60
+                if (self.asteroids[i].size < 1 or self.asteroids[i].exp > 59):
+                    # Draw over asteroid in black to remove it
+                    self._update_object(self.asteroids[i], True)
+                    self.asteroids[i].active = False
+                    self.asteroids[i].exp = 0
     
     def _animate_star_zoom(self, y):
         """Add a star to the field."""
@@ -991,46 +1113,59 @@ class AsteroidsGame:
         fps = 1_000_000 // self.display.ticks_diff(self.display.ticks_us(), self.gticks)
         self.gticks = self.display.ticks_us()
         # Display fps on screen for debugging
-        #self.display.fill_rect(10, self.MAXSCREEN_Y - 28, 42, 26, self.display.black)
-        #self.display.text(f"{fps}", 12, self.MAXSCREEN_Y - 25, self.display.blue)
+        if self.hitbox_debug:
+            self.display.fill_rect(10, self.MAXSCREEN_Y - 27, 310, 24, self.display.red)
+            self.display.text(f"t:{self.title_fps} fps:{fps} payl:{self.total_rock_payload} peak:{self.peak_rock_payload}", 12, self.MAXSCREEN_Y - 25, self.display.blue)
 
         return fps
 
     def update(self):
         """Update and render the game. Call this every frame."""
-        fps = 0
         if self.game_mode == GAME_MODE.PLAY:
             self._show_small_score(self.display.green) # Update score first as it blanks area behind digits
             if not self.score.show:
-                self._move_asteroid() # This resets asteroid_count to number active as it changes during game
-            if self.asteroid_count == 0:
-                # Reset level and add more asteroids
-                #self.score.show = True # Stops object movement
-                self.num_asteroids += self.asteroid_inc
-                self._reset_asteroids()
-                #self._show_big_score()
-                self.ship.damage = False
-                self.timer.init(mode=self.timer.ONE_SHOT, period=2000, callback=self._no_damage)
-            
+                self._move_asteroids() # This resets asteroid_count to number active as it changes during game   
             self._slow_ship()
             self._ship_condition()   # Animates ship explosion and ends life and resets if fully exploded
-            self._draw_object(self.ship, self.ship.exp > 0)
+            self._update_object(self.ship, self.ship.exp > 0)
             self._move_miss_new()
             self.active_exhaust = self._show_exhaust()
             self._stars()
             self._draw_lives_remaining()
             self._explode() # Update explosion particles (which are also the stars)
             self.rfire += 1 # Increment frames since last fired counter
-            fps = self._calc_fps()
-            self._buttons(fps)
+
+            # Check need to add rocks every x seconds
+            if self.display.ticks_diff(self.display.ticks_ms(), self.last_payload_count_tick) > 5000:
+                self.total_rock_payload = self._calc_total_rock_payload()
+                if self.addingRocks == False and self.total_rock_payload < self.peak_rock_payload // 2:
+                    # Half peak rock payload reached, so set flag to start adding rocks
+                    self.addingRocks = True
+                    # Increase peak payload by one rocks worth (MAYBE TOO MUCH?!)
+                    self.peak_rock_payload += (2 ** self.asteroid_max_size) // 2
+
+                if self.addingRocks:
+                    if self.total_rock_payload >= self.peak_rock_payload: 
+                        # Stop adding rocks
+                        self.addingRocks = False
+                    else:
+                        # Add another asteroid
+                        size = self._new_asteroid(self.asteroids)
+                        if size == None:
+                            # No capacity for new rocks, so set size based on initial rock size
+                            size = self.SCALE * self.asteroid_max_size + 1
+                        #self.ship.damage = False
+                        #self.timer.init(mode=self.timer.ONE_SHOT, period=2000, callback=self._no_damage)
+
+            self.fps = self._calc_fps()
+            self._buttons(self.fps)
         else:
-            fps = self._calc_fps()
+            self.fps = self._calc_fps()
             if self.game_mode == GAME_MODE.TITLE:
                 self._show_title(self.titleLetts)
             elif self.game_mode == GAME_MODE.GAME_OVER:
                 self._show_title(self.over_list)
 
-        self.fps = fps
         self.display.show() # Trigger display update on hardware which does not immediately render drawing commands
 
-        return fps
+        return self.fps
