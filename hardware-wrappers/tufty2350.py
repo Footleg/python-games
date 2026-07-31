@@ -65,13 +65,13 @@ class Hardware_Wrapper:
 
     KEY_UP = BUTTON_UP
     KEY_DOWN = BUTTON_DOWN
-    KEY_LEFT = KEY_A
-    KEY_RIGHT = KEY_C
+    KEY_LEFT = BUTTON_UP
+    KEY_RIGHT = BUTTON_DOWN
 
     KEY_START = KEY_B
     KEY_FIRE = KEY_A
     KEY_RUN = KEY_C
-
+    KEY_SHIELD = KEY_B
 
     def __init__(self):
         self.width = screen.width

@@ -78,6 +78,7 @@ class Hardware_Wrapper:
     KEY_RIGHT = pygame.K_RIGHT
     KEY_FIRE = pygame.K_SPACE
     KEY_RUN = pygame.K_RCTRL
+    KEY_SHIELD = pygame.K_LCTRL
 
     def __init__(self, w, h):
         pygame.init()

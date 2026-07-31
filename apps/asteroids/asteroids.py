@@ -169,6 +169,7 @@ class AsteroidsGame:
         self.KEY_START = hardware.KEY_START
         self.KEY_FIRE = hardware.KEY_FIRE
         self.KEY_RUN = hardware.KEY_RUN
+        self.KEY_SHIELD = hardware.KEY_SHIELD
 
         # Game performance flags
         self._title_frm_count = 0
@@ -183,6 +184,7 @@ class AsteroidsGame:
         self.hitbox_debug = False
         self.hitbox_scale = 0.95 # 1.0 is exact mean object size
         self.initial_lives = 3 # Initial number of lives
+        self.speed_cap = 600
 
         # Game state
         self.game_mode = GAME_MODE.TITLE
@@ -195,6 +197,7 @@ class AsteroidsGame:
         self.ship = self._init_obj([0, 140, 220, 0], [3, 3, 3, 3], 8, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE)
         self.ship.coll = self.ship.size * 5 # Sets size of shield collision boundary
         self.ship.colour = self.display.green
+        self.shield_was_on = False
         
         # Game object lists
         self.bullets = []              # missile point list
@@ -409,7 +412,7 @@ class AsteroidsGame:
         places = 0
         while num > 0:
             digit = num % 10
-            self.score_list[digit].x = self.MAX_X * 21 // 32 - places
+            self.score_list[digit].x = self.MAX_X * 19 // 32 - places
             self._update_object(self.score_list[digit], False)
             num //= 10
             places += 30 * self.SCALE
@@ -490,8 +493,8 @@ class AsteroidsGame:
                                                 len(degs)*2, rotn[randint(0, 5)], 0, 0, 3 * self.SCALE + 1))
             self.asteroids[j].scale = 0.5
             self._perimeter(self.asteroids[j])
-            self.asteroids[j].ax = randint(-40, 40) * 40
-            self.asteroids[j].ay = randint(-40, 40) * 40
+            self.asteroids[j].ax = 0
+            self.asteroids[j].ay = 0
             if j >= self.num_asteroids:
                 self.asteroids[j].active = False
     
@@ -514,8 +517,11 @@ class AsteroidsGame:
         obj.calc_coll(self.hitbox_scale)
         obj.tumble = rotn[randint(0, 5)]
         obj.exp = 0
-        obj.ax = randint(-40, 40) * 20
-        obj.ay = randint(-40, 40) * 20
+        obj.ax = randint(-40, 40) * 40
+        obj.ay = randint(-40, 40) * 40
+        while sqrt(obj.ax**2 + obj.ay**2) < 160:
+            obj.ax *= 2
+            obj.ay *= 2
 
         return obj.size
     
@@ -527,8 +533,7 @@ class AsteroidsGame:
         self.ship.ax = 0
         self.ship.ay = 0
         self.ship.size = 3 * self.SCALE
-        self.ship.damage = False
-        self.timer.init(mode=self.timer.ONE_SHOT, period=2000, callback=self._no_damage)
+        self._shields_up()
     
     def _init_missiles(self):
         """Create missiles pool."""
@@ -632,7 +637,13 @@ class AsteroidsGame:
    
     def _update_object(self, obj, explode, hitbox=False):
         """Blank out game object, move it and redraw it."""
+        if obj.colour == self.display.green and (self.ship.damage == False or self.shield_was_on):
+            hitbox = True
         self._draw_object_lines(obj, hitbox, obj.back_colour)
+        # Clear shield was on flag if shield was off on this cycle
+        if obj.colour == self.display.green and self.ship.damage and self.shield_was_on:
+            self.shield_was_on = False
+            hitbox = False # Prevent hitbox being drawn again
         if (obj.exp > -1 and obj.tumble == 0) or (obj.size > 0 and obj.tumble != 0) or self.score.show:
             self._move_object(obj, explode)
             c = obj.colour
@@ -662,8 +673,8 @@ class AsteroidsGame:
             return
         if obj.tumble != 0:
             # Asteroid speed increment increases with number of asteroids on screen
-            obj.x += obj.ax * self.asteroid_count // 6
-            obj.y += obj.ay * self.asteroid_count // 6
+            obj.x += obj.ax * self.asteroid_count // 4
+            obj.y += obj.ay * self.asteroid_count // 4
         else:
             obj.x += obj.ax
             obj.y += obj.ay
@@ -765,16 +776,18 @@ class AsteroidsGame:
         """ Handle button input. """
         if self.ship.exp == 0:
             # Only allow control when ship is not exploding
-            if self.display.is_key_held(self.KEY_UP):
+            if self.display.is_key_held(self.KEY_UP) or self.display.is_key_held(self.KEY_RIGHT):
                 self.ship.deg += 2 + (50 - fps) // 5
                 if self.ship.deg > 359:
                     self.ship.deg = 0
-            if self.display.is_key_held(self.KEY_DOWN):
+            if self.display.is_key_held(self.KEY_DOWN) or self.display.is_key_held(self.KEY_LEFT):
                 self.ship.deg -= 2 + (50 - fps) // 5
                 if self.ship.deg < 0:
                     self.ship.deg = 359
             if self.display.is_key_held(self.KEY_RUN):
                 self._thrust()
+            if self.display.is_key_held(self.KEY_SHIELD) and self.ship.damage:
+                self._shields_up()
             if (self.display.is_key_held(self.KEY_FIRE) and self.ship.damage) or self.demo:
                 if self.rfire > (25 * fps) // 100:
                     self.rfire = 0
@@ -799,29 +812,44 @@ class AsteroidsGame:
                 i.ay = self.ship.ay + self.isin[self.ship.deg] // 10 * 3
                 return
     
-    def _spawn_asteroid(self, objs, last):
-        """Spawn a new asteroid from an existing one."""
+    def _split_asteroid(self, objs, last):
+        """Spawns two smaller asteroids from an existing one."""
+        parent = objs[last]
+        count = 0
+        ax_inc = randint(-40, 40) * 8
+        ay_inc = randint(-40, 40) * 8
+        while sqrt(ax_inc**2 + ay_inc**2) < 80:
+            ax_inc *= 2
+            ay_inc *= 2
         i = last
         for j in range(len(objs)):
+            # Find the next inactive asteroid to reactivate
             if i == len(objs) - 1:
                 i = 0
             else:
                 i += 1
             if objs[i].active == False:
+                count += 1
                 objs[i].active = True
-                objs[i].x = objs[last].x + randint(-2000, 2000) * 5
-                objs[i].y = objs[last].y + randint(-2000, 2000) * 5
-                objs[i].ax = randint(-40, 40) * 20
-                objs[i].ay = randint(-40, 40) * 20
-                if objs[i].ax < 1000:
-                    objs[i].ax += 200
-                if objs[i].ay < 1000:
-                    objs[i].ay += 200
-                objs[i].size = objs[last].size
+                objs[i].x = parent.x + randint(-2000, 2000) * 5
+                objs[i].y = parent.y + randint(-2000, 2000) * 5
+                # Set speed from parent asteroid plus a random increment
+                if count == 1:
+                    objs[i].ax = parent.ax + ax_inc
+                    objs[i].ay = parent.ay + ay_inc
+                else:
+                    objs[i].ax = parent.ax - ax_inc
+                    objs[i].ay = parent.ay - ay_inc
+                # Cap the maximum speed
+                while sqrt(objs[i].ax**2 + objs[i].ay**2) > self.speed_cap:
+                    objs[i].ax //= 2
+                    objs[i].ay //= 2
+                objs[i].size = parent.size
                 objs[i].tumble = rotn[randint(0, 5)]
                 objs[i].calc_coll(self.hitbox_scale)
                 objs[i].exp = 0
-                return
+                if count > 1:
+                    return
     
     def _new_asteroid(self, objs):
         """Spawn a new asteroid from outer space."""
@@ -889,8 +917,8 @@ class AsteroidsGame:
                             self.score.value += scoring[self.asteroids[j].size // self.SCALE]
                             self.asteroids[j].size -= self.SCALE
                             if self.asteroids[j].size > 100:
-                                self._spawn_asteroid(self.asteroids, j)
-                                self._spawn_asteroid(self.asteroids, j)
+                                self._split_asteroid(self.asteroids, j)
+                            # Start explosion of parent asteroid
                             self.asteroids[j].exp = 1
                             self.asteroids[j].tumble = 0
                             self.asteroids[j].ax = 0
@@ -962,6 +990,51 @@ class AsteroidsGame:
             if self.asteroids[i].active:
                 if self.asteroids[i].exp > 0:
                     self.asteroids[i].exp += 1
+                else:
+                    # Active asteroid, not exploding. Check for collisions against all others
+                    primary = self.asteroids[i]
+                    for j in range(i+2):
+                        if i == j:
+                            # Skip checking against itself
+                            continue
+
+                        if j < i+1:
+                            other = self.asteroids[j]
+                        else:
+                            other = self.ship
+                            # Only consider ship for bounce if shield is up
+                            if other.damage:
+                                continue
+
+                        if other.active and other.exp == 0:
+                            # Potential collision object
+                            sep_x = other.x - primary.x
+                            sep_y = other.y - primary.y
+                            sep = sqrt(sep_x**2 + sep_y**2)
+
+                            if sep <= 0.0:
+                                continue
+
+                            rd = primary.coll + other.coll
+                            if sep < rd:
+                                ax = sep_x
+                                ay = sep_y
+
+                                pre_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
+                                primary.ax -= ax * other.coll // 10000
+                                primary.ay -= ay * other.coll // 10000
+                                other.ax += ax * primary.coll // 10000
+                                other.ay += ay * primary.coll // 10000
+
+                                post_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
+                                if post_power > 0.0:
+                                    scale = pre_power / post_power
+                                    primary.ax *= scale
+                                    primary.ay *= scale
+                                    other.ax *= scale
+                                    other.ay *= scale
+
+
                 self._update_object(self.asteroids[i], (self.asteroids[i].exp > 0), self.hitbox_debug)
                 if (self.ship.damage and self.ship.exp == 0 and 
                     self.ship.x < self.asteroids[i].x + self.asteroids[i].coll and 
@@ -1092,7 +1165,12 @@ class AsteroidsGame:
         elif self.ship.exp > 0:
             self.ship.exp += 1
     
-    def _no_damage(self, timer):
+    def _shields_up(self):
+        self.ship.damage = False
+        self.shield_was_on = True
+        self.timer.init(mode=self.timer.ONE_SHOT, period=2000, callback=self._shields_down)
+    
+    def _shields_down(self, timer):
         """Callback: enable ship damage."""
         self.ship.damage = True
     
@@ -1154,8 +1232,6 @@ class AsteroidsGame:
                         if size == None:
                             # No capacity for new rocks, so set size based on initial rock size
                             size = self.SCALE * self.asteroid_max_size + 1
-                        #self.ship.damage = False
-                        #self.timer.init(mode=self.timer.ONE_SHOT, period=2000, callback=self._no_damage)
 
             self.fps = self._calc_fps()
             self._buttons(self.fps)
