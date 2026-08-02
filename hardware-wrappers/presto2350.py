@@ -1,0 +1,153 @@
+'''
+# Presto hardware wrapper, to enable programs to run on Presto hardware.
+# Put this file along with the app in a folder 'libs' on the Presto.
+# The Hardware_Wrapper class is passed into the constructor of your app so
+# all hardware interaction (e.g. graphics drawing, button or key presses) is
+# done through this hardware abstraction layer. This way the app does not need
+# any hardware dependencies in the code and can run on any hardware that you
+# write a suitable hardware wrapper for.
+#
+# Copyright (c) 2026 Paul Fretwell - aka 'Footleg'
+#
+# This code is released under the [MIT License](http://opensource.org/licenses/MIT).
+#
+# Note: The hardware abstraction framework is provided under the MIT license, but
+# individual apps in this repo are licensed under GNU GENERAL PUBLIC LICENSE v3
+'''
+
+from machine import Timer, reset, I2C
+from time import sleep_ms, sleep_us, ticks_diff, ticks_us, sleep
+from presto import Presto
+from qwstpad import ADDRESSES, QwSTPad
+
+
+# Setup for the Presto display
+presto = Presto(ambient_light=True,full_res=True)
+screen = presto.display
+
+class Hardware_Wrapper:
+    # Methods to wrap timing functions. Just return MicroPython utime methods
+    @staticmethod
+    def sleep(seconds):
+        """Sleep for the given number of seconds."""
+        sleep(seconds)
+
+    @staticmethod
+    def sleep_ms(milliseconds):
+        """Sleep for the given number of milliseconds."""
+        sleep_ms(milliseconds)
+
+    @staticmethod
+    def sleep_us(microseconds):
+        """Sleep for the given number of microseconds."""
+        sleep_us(microseconds)
+
+    @staticmethod
+    def ticks_ms():
+        """Return the current ticks elapsed in milliseconds."""
+        return ticks_us() // 1000
+
+    @staticmethod
+    def ticks_us():
+        """Return the current ticks elapsed in microseconds."""
+        return ticks_us()
+
+    @staticmethod
+    def ticks_diff(ticks1, ticks2):
+        """Calculate the difference between two ticks values."""
+        return ticks_diff(ticks1, ticks2)
+
+    @staticmethod
+    def color_from_rgb(r, g, b):
+        """ Convert RGB values to a color object of the correct type for this hardware"""
+        return screen.create_pen(r, g, b)
+
+    # Map key constants used for control.
+    # Different apps ask for control inputs for different purposes, 
+    # so we have duplicate mappings of the badge buttons here to suit
+    # multiple apps.
+    KEY_A = "A"
+    KEY_B = "B"
+    KEY_X = "X"
+    KEY_Y = "Y"
+
+    KEY_UP = "U"
+    KEY_DOWN = "D"
+    KEY_LEFT = "L"
+    KEY_RIGHT = "R"
+
+    KEY_START = KEY_B
+    KEY_FIRE = KEY_A
+    KEY_RUN = KEY_X
+    KEY_SHIELD = KEY_B
+
+    def __init__(self):
+
+        # Get the width and height from the display
+        WIDTH, HEIGHT = screen.get_bounds()
+
+        # General Constants
+        I2C_PINS = {"id": 0, "sda": 40, "scl": 41}  # The I2C pins the QwSTPad is connected to
+        I2C_ADDRESS = ADDRESSES[0]                  # The I2C address of the connected QwSTPad
+        BRIGHTNESS = 1.0                            # The brightness of the LCD backlight (from 0.0 to 1.0)
+        
+        i2c = I2C(**I2C_PINS)                  # The I2C instance to pass to the QwSTPad
+        
+        try:
+            self.qwstpad = QwSTPad(i2c, I2C_ADDRESS)
+        except OSError:
+            while True:
+                show_message("QwSTPad: Not Found!\n\nConnect a QwSTPad and try again :)")
+
+        print("QwSTPad: Connected ... Starting")
+
+        self.width = WIDTH
+        self.height = HEIGHT
+        self.black = screen.create_pen(0, 0, 0)
+        self.white = screen.create_pen(255, 255, 255)
+        self.red = screen.create_pen(255, 0, 0)
+        self.green = screen.create_pen(0, 255, 0)
+        self.blue = screen.create_pen(0, 0, 255)
+        self.cyan = screen.create_pen(0, 255, 255)
+        self.magenta = screen.create_pen(255, 0, 255)
+        self.yellow = screen.create_pen(255, 255, 0)
+
+    def show(self):
+        presto.update()
+
+    def fill(self, colour):
+        screen.set_pen(colour)
+        screen.clear()
+
+    def fill_rect(self, x, y, w, h, colour):
+        screen.set_pen(colour)
+        screen.rectangle(x, y, w, h)
+
+    def text(self, text, x, y, colour):
+        screen.set_pen(colour)
+        screen.text(text, x, y)
+
+    def line(self, x1, y1, x2, y2, colour):
+        screen.set_pen(colour)
+        screen.line(x1, y1, x2, y2, 1)
+
+    def pixel(self, x, y, colour):
+        self.fill_rect(x, y, 2, 2, colour)
+
+    def circle(self, x, y, radius, colour, filled=True):
+        screen.set_pen(colour)
+        screen.circle(int(x), int(y), max(int(radius), 1))
+        if filled == False:
+            screen.set_pen(self.black)
+            screen.circle(int(x), int(y), max(int(radius - 1), 1))
+
+    def is_key_held(self, key):
+        # Check if a key is currently being held
+        button = self.qwstpad.read_buttons()        
+        return button[key]
+
+    def create_timer(self):
+        return Timer()
+
+    def reset(self):
+        reset()
