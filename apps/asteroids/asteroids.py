@@ -799,9 +799,10 @@ class AsteroidsGame:
                 self.ship.deg += 1
                 if self.ship.deg > 359:
                     self.ship.deg = 0
-        if self.display.is_key_held(self.KEY_LEFT) and self.display.is_key_held(self.KEY_START):
+        if self.display.is_key_held(self.KEY_LEFT) and self.display.is_key_held(self.KEY_UP) \
+        and self.display.is_key_held(self.KEY_RIGHT) and self.display.is_key_held(self.KEY_DOWN):
             self.display.reset()
-        elif self.display.is_key_held(self.KEY_RIGHT) and self.display.is_key_held(self.KEY_START):
+        elif self.display.is_key_held(self.KEY_UP) and self.display.is_key_held(self.KEY_START) and self.display.is_key_held(self.KEY_DOWN):
             self.display.fill(self.display.blue)
     
     def _fire(self):
