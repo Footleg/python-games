@@ -182,7 +182,7 @@ class AsteroidsGame:
         self.max_asteroids = int((max(2, int(sqrt(hardware.width * hardware.height) // (50 * 2**(self.asteroid_max_size-2))))) * (2**self.asteroid_max_size) * 8)
         self.max_missiles = hardware.width // 40
         self.hitbox_debug = False
-        self.hitbox_scale = 0.95 # 1.0 is exact mean object size
+        self.hitbox_scale = 0.98 # 1.0 is exact mean object size
         self.initial_lives = 3 # Initial number of lives
         self.speed_cap = 600
 
@@ -198,6 +198,8 @@ class AsteroidsGame:
         self.ship.coll = self.ship.size * 4 # Sets size of shield collision boundary
         self.ship.colour = self.display.green
         self.shield_was_on = False
+        self.shield_on_tick = 0
+        self.shield_off_tick = 0
         
         # Game object lists
         self.bullets = []              # missile point list
@@ -647,9 +649,9 @@ class AsteroidsGame:
         if (obj.exp > -1 and obj.tumble == 0) or (obj.size > 0 and obj.tumble != 0) or self.score.show:
             self._move_object(obj, explode)
             c = obj.colour
-            # Show ship in red if damage protection on (ship is determined by object being green)
-            if self.ship.damage == False and obj.colour == self.display.green:
-                c = self.display.red
+            ## Show ship in red if damage protection on (ship is determined by object being green)
+            # if self.ship.damage == False and obj.colour == self.display.green:
+            #     c = self.display.red
             if obj.exp > 30:
                 c = self.white_shades[60 - obj.exp]
             self._draw_object_lines(obj, hitbox, c)
@@ -786,7 +788,8 @@ class AsteroidsGame:
                     self.ship.deg = 359
             if self.display.is_key_held(self.KEY_RUN):
                 self._thrust()
-            if self.display.is_key_held(self.KEY_SHIELD) and self.ship.damage:
+            if self.display.is_key_held(self.KEY_SHIELD) and self.ship.damage \
+            and self.display.ticks_diff(self.display.ticks_us(), self.shield_off_tick) > 500000:
                 self._shields_up()
             if (self.display.is_key_held(self.KEY_FIRE) and self.ship.damage) or self.demo:
                 if self.rfire > (25 * fps) // 100:
@@ -1017,6 +1020,7 @@ class AsteroidsGame:
 
                             rd = primary.coll + other.coll
                             if sep < rd:
+                                # Collision detected
                                 ax = sep_x
                                 ay = sep_y
 
@@ -1025,6 +1029,8 @@ class AsteroidsGame:
                                     astDiv =  10000
                                     shipDiv =  12000 * self.asteroid_count
                                     pre_power = sqrt((primary.ax * self.asteroid_count // 4)**2 + (primary.ay * self.asteroid_count // 4)**2) + sqrt(other.ax**2 + other.ay**2)
+                                    # Extend shield time when a ship collision occurs
+                                    self._shields_up()
                                 else:
                                     astDiv = 1000
                                     shipDiv = 1000
@@ -1036,7 +1042,7 @@ class AsteroidsGame:
                                 other.ay += ay * primary.coll // astDiv
 
                                 if i+1 == j:
-                                    # Adjust for speed of astroids over ship
+                                    # Adjust for speed of asteroids over ship
                                     post_power = sqrt((primary.ax * self.asteroid_count // 4)**2 + (primary.ay * self.asteroid_count // 4)**2) + sqrt(other.ax**2 + other.ay**2)
                                 else:
                                     post_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
@@ -1181,11 +1187,7 @@ class AsteroidsGame:
     def _shields_up(self):
         self.ship.damage = False
         self.shield_was_on = True
-        self.timer.init(mode=self.timer.ONE_SHOT, period=2000, callback=self._shields_down)
-    
-    def _shields_down(self, timer):
-        """Callback: enable ship damage."""
-        self.ship.damage = True
+        self.shield_on_tick = self.display.ticks_us()
     
     def initialize(self):
         """Initialize the game. Call this after construction."""
@@ -1249,6 +1251,11 @@ class AsteroidsGame:
                         if size == None:
                             # No capacity for new rocks, so set size based on initial rock size
                             size = self.SCALE * self.asteroid_max_size + 1
+
+            # Check if shield should be turned off
+            if self.ship.damage == False and self.display.ticks_diff(self.display.ticks_us(), self.shield_on_tick) > 2000000:
+                self.ship.damage = True
+                self.shield_off_tick = self.display.ticks_us()
 
             self.fps = self._calc_fps()
             self._buttons(self.fps)
