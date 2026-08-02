@@ -195,7 +195,7 @@ class AsteroidsGame:
 
         # Single objects
         self.ship = self._init_obj([0, 140, 220, 0], [3, 3, 3, 3], 8, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE)
-        self.ship.coll = self.ship.size * 5 # Sets size of shield collision boundary
+        self.ship.coll = self.ship.size * 4 # Sets size of shield collision boundary
         self.ship.colour = self.display.green
         self.shield_was_on = False
         
@@ -221,7 +221,7 @@ class AsteroidsGame:
         self._init_shades()
         
         # Game counters and state
-        self.gticks = 0
+        self.gticks = self.display.ticks_us()
         self.last_payload_count_tick = 0
         self.total_rock_payload = 0
         self.peak_rock_payload = 0
@@ -673,11 +673,11 @@ class AsteroidsGame:
             return
         if obj.tumble != 0:
             # Asteroid speed increment increases with number of asteroids on screen
-            obj.x += obj.ax * self.asteroid_count // 4
-            obj.y += obj.ay * self.asteroid_count // 4
+            obj.x += obj.ax * 25 * self.asteroid_count // (4 * self.fps)
+            obj.y += obj.ay * 25 * self.asteroid_count // (4 * self.fps)
         else:
-            obj.x += obj.ax
-            obj.y += obj.ay
+            obj.x += obj.ax * 25 // self.fps
+            obj.y += obj.ay * 25 // self.fps
         
         if obj.x > self.MAX_X:
             obj.x = 0
@@ -688,7 +688,7 @@ class AsteroidsGame:
         if obj.y < 0:
             obj.y = self.MAX_Y
         
-        obj.deg += obj.tumble
+        obj.deg += obj.tumble * 25 // self.fps
         while obj.deg > 359:
             obj.deg -= 360
         while obj.deg < 0:
@@ -1020,20 +1020,33 @@ class AsteroidsGame:
                                 ax = sep_x
                                 ay = sep_y
 
-                                pre_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
-                                primary.ax -= ax * other.coll // 10000
-                                primary.ay -= ay * other.coll // 10000
-                                other.ax += ax * primary.coll // 10000
-                                other.ay += ay * primary.coll // 10000
+                                # Asteroid to ship collision
+                                if i+1 == j:
+                                    astDiv =  10000
+                                    shipDiv =  12000 * self.asteroid_count
+                                    pre_power = sqrt((primary.ax * self.asteroid_count // 4)**2 + (primary.ay * self.asteroid_count // 4)**2) + sqrt(other.ax**2 + other.ay**2)
+                                else:
+                                    astDiv = 1000
+                                    shipDiv = 1000
+                                    pre_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
 
-                                post_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
+                                primary.ax -= ax * other.coll // shipDiv
+                                primary.ay -= ay * other.coll // shipDiv
+                                other.ax += ax * primary.coll // astDiv
+                                other.ay += ay * primary.coll // astDiv
+
+                                if i+1 == j:
+                                    # Adjust for speed of astroids over ship
+                                    post_power = sqrt((primary.ax * self.asteroid_count // 4)**2 + (primary.ay * self.asteroid_count // 4)**2) + sqrt(other.ax**2 + other.ay**2)
+                                else:
+                                    post_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
+
                                 if post_power > 0.0:
                                     scale = pre_power / post_power
                                     primary.ax *= scale
                                     primary.ay *= scale
                                     other.ax *= scale
                                     other.ay *= scale
-
 
                 self._update_object(self.asteroids[i], (self.asteroids[i].exp > 0), self.hitbox_debug)
                 if (self.ship.damage and self.ship.exp == 0 and 
@@ -1194,6 +1207,10 @@ class AsteroidsGame:
         if self.hitbox_debug:
             self.display.fill_rect(10, self.MAXSCREEN_Y - 27, 310, 24, self.display.red)
             self.display.text(f"t:{self.title_fps} fps:{fps} payl:{self.total_rock_payload} peak:{self.peak_rock_payload}", 12, self.MAXSCREEN_Y - 25, self.display.blue)
+
+        # Prevent zero value on frame before timing starts
+        if fps == 0:
+            fps = 1
 
         return fps
 
