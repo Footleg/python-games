@@ -185,6 +185,7 @@ class AsteroidsGame:
         self.hitbox_scale = 0.98 # 1.0 is exact mean object size
         self.initial_lives = 3 # Initial number of lives
         self.speed_cap = 600
+        self.wrap = False
 
         # Game state
         self.game_mode = GAME_MODE.TITLE
@@ -456,6 +457,8 @@ class AsteroidsGame:
         if self.title_fps == 0:
             # Calc mean title fps
             self.title_fps = self._fps_tracked // self._title_frm_count
+            if self.title_fps > 22:
+                self.wrap = True
 
         # Set up letter A from GAMEOVER to act as a lives indicator
         self.over_list[1].size = self.SCALE * 8 // 10
@@ -536,6 +539,8 @@ class AsteroidsGame:
         self.ship.ay = 0
         self.ship.size = 3 * self.SCALE
         self._shields_up()
+        self.display.fill_rect(self.MAXSCREEN_X // 2 - 120, self.MAXSCREEN_Y // 2 - 2, 244, 30, self.display.black) # Clear message text
+        
     
     def _init_missiles(self):
         """Create missiles pool."""
@@ -576,11 +581,19 @@ class AsteroidsGame:
         if drawHitbox:
             if colour != self.display.black:
                 col_main = self.display.red
-                col_x_min = self.display.magenta
-                col_y_min = self.display.yellow
-                col_x_max = self.display.cyan
-                col_y_max = self.display.blue
-                col_xy_wrap = self.display.green
+                if obj.colour == self.display.green:
+                    # Ship hitbox doubles as shield, so don't use debugging colours
+                    col_x_min = col_main
+                    col_y_min = col_main
+                    col_x_max = col_main
+                    col_y_max = col_main
+                    col_xy_wrap = col_main
+                else:
+                    col_x_min = self.display.magenta
+                    col_y_min = self.display.yellow
+                    col_x_max = self.display.cyan
+                    col_y_max = self.display.blue
+                    col_xy_wrap = self.display.green
             self._draw_circle(obj.x, obj.y, obj.coll, col_main)
         
         # Draw copy if wrapping over screen boundary
@@ -616,7 +629,7 @@ class AsteroidsGame:
         for i in range(0, obj.pts - 2, 2):
             self._draw_line(obj.pt[i].x, obj.pt[i].y, obj.pt[i + 1].x, obj.pt[i + 1].y, colour)
 
-            if self.title_fps > 22:
+            if self.wrap:
                 # Draw copy if wrapping over screen boundary
                 if wrap_x_min and (obj.pt[i].x < 0 or obj.pt[i + 1].x < 0):
                     self._draw_line(obj.pt[i].x + self.MAX_X, obj.pt[i].y, obj.pt[i + 1].x + self.MAX_X, obj.pt[i + 1].y, colour)
@@ -788,8 +801,9 @@ class AsteroidsGame:
                     self.ship.deg = 359
             if self.display.is_key_held(self.KEY_RUN):
                 self._thrust()
-            if self.display.is_key_held(self.KEY_SHIELD) and self.ship.damage \
-            and self.display.ticks_diff(self.display.ticks_us(), self.shield_off_tick) > 500000:
+            if (self.display.is_key_held(self.KEY_SHIELD) and self.ship.damage
+                and self.display.ticks_diff(self.display.ticks_us(), self.shield_off_tick) > 500000
+            ):
                 self._shields_up()
             if (self.display.is_key_held(self.KEY_FIRE) and self.ship.damage) or self.demo:
                 if self.rfire > (25 * fps) // 100:
@@ -799,8 +813,9 @@ class AsteroidsGame:
                 self.ship.deg += 1
                 if self.ship.deg > 359:
                     self.ship.deg = 0
-        if self.display.is_key_held(self.KEY_LEFT) and self.display.is_key_held(self.KEY_UP) \
-        and self.display.is_key_held(self.KEY_RIGHT) and self.display.is_key_held(self.KEY_DOWN):
+        if (self.display.is_key_held(self.KEY_LEFT) and self.display.is_key_held(self.KEY_UP)
+            and self.display.is_key_held(self.KEY_RIGHT) and self.display.is_key_held(self.KEY_DOWN)
+        ):
             self.display.reset()
         elif self.display.is_key_held(self.KEY_UP) and self.display.is_key_held(self.KEY_START) and self.display.is_key_held(self.KEY_DOWN):
             self.display.fill(self.display.blue)
@@ -810,8 +825,8 @@ class AsteroidsGame:
         for i in self.bullets:
             if i.active == False:
                 i.active = True
-                i.x = self.ship.pt[0].x
-                i.y = self.ship.pt[0].y
+                i.x = self.ship.pt[0].x + self.icos[self.ship.deg]
+                i.y = self.ship.pt[0].y + self.isin[self.ship.deg]
                 i.ax = self.ship.ax + self.icos[self.ship.deg] // 10 * 3
                 i.ay = self.ship.ay + self.isin[self.ship.deg] // 10 * 3
                 return
@@ -891,15 +906,15 @@ class AsteroidsGame:
     def _move_miss_new(self):
         """Move missiles and check collisions."""
         for i in range(0, self.max_missiles):
-            if (self.bullets[i].active and self.bullets[i].x > -self.SCALE and self.bullets[i].x < self.MAX_X + self.SCALE \
+            if (self.bullets[i].active and self.bullets[i].x > -self.SCALE and self.bullets[i].x < self.MAX_X + self.SCALE
                 and self.bullets[i].y > -self.SCALE and self.bullets[i].y < self.MAX_Y + self.SCALE
             ):
                 # Active bullet is within screen playing area.
                 # Erase it
                 self._draw_point(self.bullets[i].x, self.bullets[i].y, self.display.black)
                 # Move it
-                self.bullets[i].x = self.bullets[i].x + self.bullets[i].ax
-                self.bullets[i].y = self.bullets[i].y + self.bullets[i].ay
+                self.bullets[i].x = self.bullets[i].x + self.bullets[i].ax * 25 // self.fps
+                self.bullets[i].y = self.bullets[i].y + self.bullets[i].ay * 25 // self.fps
                 # Draw it randomly in red or white
                 if randint(0, 1):
                     c = self.red_shades[31]
@@ -914,7 +929,6 @@ class AsteroidsGame:
                     ):
                         # Conditions met for active asteroid and missile
                         impact = self._check_object_collision(self.bullets[i],self.asteroids[j])
-
                         if impact:
                             # Asteroid missile collision
                             self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
@@ -931,63 +945,74 @@ class AsteroidsGame:
                                 # Erase hitbox as asteroid is destroyed
                                 self._draw_circle(self.asteroids[j].x, self.asteroids[j].y, self.asteroids[j].coll, self.asteroids[j].back_colour)
                             self.bullets[i].active = False
+                if self.bullets[i].active and self.ship.damage and self.ship.exp == 0:
+                    # Test ship for collision with missile
+                    impact = self._check_object_collision(self.bullets[i],self.ship)
+                    if impact:
+                        # Ship missile collision
+                        self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
+                        self.ship.exp = 1
+                        self.display.text("Player shot themselves!", self.MAXSCREEN_X // 2 - 118, self.MAXSCREEN_Y // 2, self.display.red)
+                        self.bullets[i].active = False
             else:
                 self.bullets[i].active = False
     
-    def _check_object_collision(self, obj1, obj2):
+    def _check_object_collision(self, objPoint, objPerimeter):
         impact = False
 
         # Cases 0 = no wrap, 1=wrap in x only, 2=wrap in y only, 3=wrap in both
         case = 0
         doCheck = True
+        sepX = objPoint.x - objPerimeter.x
+        sepY = objPoint.y - objPerimeter.y
         while impact == False and case < 4:
             # Test if objects are close enough in either x or y for potential collision
             if (doCheck
-                and abs(obj1.x - obj2.x) < obj2.coll
-                and abs(obj1.y - obj2.y) < obj2.coll  
+                and abs(sepX) < objPerimeter.coll
+                and abs(sepY) < objPerimeter.coll  
             ):
                 # Check objects for collision by centre to centre separation distance
-                impact = self._object_distance(obj1, obj2) < obj2.coll
+                impact = sqrt(sepX**2 + sepY**2) < objPerimeter.coll
 
             # Check wrapping cases if no impact
             doCheck = False
             if impact == False:
                 if case == 0:
                     # No hit without wrapping. Check if obj2 is to be considered for wrapping
-                    if self.title_fps < 22 or (obj2.x - obj2.coll >= 0
-                        and obj2.x + obj2.coll <= self.MAX_X
-                        and obj2.y - obj2.coll >= 0
-                        and obj2.y + obj2.coll <= self.MAX_Y
+                    if self.wrap == False or (objPerimeter.x - objPerimeter.coll >= 0
+                        and objPerimeter.x + objPerimeter.coll <= self.MAX_X
+                        and objPerimeter.y - objPerimeter.coll >= 0
+                        and objPerimeter.y + objPerimeter.coll <= self.MAX_Y
                     ):
                         # No wrapping to consider, so not a hit
                         case = 4
                 else:
                     if case == 1 or case > 2:
                         # Wrap in x if near screen edge
-                        if obj2.x - obj2.coll < 0:
+                        if objPerimeter.x - objPerimeter.coll < 0:
                             # Wraps to right side of screen
-                            obj2.x = obj2.x + self.MAX_X
+                            sepX = objPoint.x - (objPerimeter.x + self.MAX_X)
                             doCheck = case == 1 # Only check if only wrapping x
-                        elif obj2.x + obj2.coll > self.MAX_X:
+                        elif objPerimeter.x + objPerimeter.coll > self.MAX_X:
                             # Wrap to left side of screen
-                            obj2.x = obj2.x - self.MAX_X
+                            sepX = objPoint.x - (objPerimeter.x - self.MAX_X)
                             doCheck = case == 1 # Only check if only wrapping x
                     if case >= 2:
                         # Wrap in y if near screen edge
-                        if obj2.y - obj2.coll < 0:
+                        if objPerimeter.y - objPerimeter.coll < 0:
                             # Wraps to bottom of screen
-                            obj2.y = obj2.y + self.MAX_Y
+                            sepY = objPoint.y - (objPerimeter.y + self.MAX_Y)
                             doCheck = True
-                        elif obj2.y + obj2.coll > self.MAX_Y:
+                        elif objPerimeter.y + objPerimeter.coll > self.MAX_Y:
                             # Wrap to top of screen
-                            obj2.y = obj2.y - self.MAX_Y
+                            sepY = objPoint.y - (objPerimeter.y - self.MAX_Y)
                             doCheck = True
                 case += 1
 
         return impact
 
     def _move_asteroids(self):
-        """Move asteroids and check collisions with ship."""
+        """Move asteroids and check collisions with ship, including over screen edge wrapping."""
         self.asteroid_count = 0
         for i in range(0, len(self.asteroids)):
             self.asteroid_count += (self.asteroids[i].active == True)
@@ -1012,15 +1037,54 @@ class AsteroidsGame:
 
                         if other.active and other.exp == 0:
                             # Potential collision object
-                            sep_x = other.x - primary.x
-                            sep_y = other.y - primary.y
-                            sep = sqrt(sep_x**2 + sep_y**2)
-
-                            if sep <= 0.0:
-                                continue
-
+                            case = 0 # Cases 0 = no wrap, 1=wrap in x only, 2=wrap in y only, 3=wrap in both
+                            collision = False
                             rd = primary.coll + other.coll
-                            if sep < rd:
+                            while case < 4 and collision == False:
+                                sep = 0.0
+                                sep_x = other.x - primary.x
+                                sep_y = other.y - primary.y
+                                if case == 0:
+                                    sep = sqrt(sep_x**2 + sep_y**2)
+                                else:
+                                    if case == 1 or case > 2:
+                                        # Wrap in x if near screen edge
+                                        if primary.x - primary.coll < 0:
+                                            # Wraps to right side of screen
+                                            sep_x = other.x - (primary.x + self.MAX_X)
+                                        elif primary.x + primary.coll > self.MAX_X:
+                                            # Wrap to left side of screen
+                                            sep_x = other.x - (primary.x - self.MAX_X)
+                                        elif other.x - other.coll < 0:
+                                            # Wraps to right side of screen
+                                            sep_x = (other.x + self.MAX_X) - primary.x
+                                        elif other.x + other.coll > self.MAX_X:
+                                            # Wrap to left side of screen
+                                            sep_x = (other.x - self.MAX_X) - primary.x
+                                    if case >= 2:
+                                        # Wrap in y if near screen edge
+                                        if primary.y - primary.coll < 0:
+                                            # Wraps to bottom of screen
+                                            sep_y = other.y - (primary.y + self.MAX_Y)
+                                        elif primary.y + primary.coll > self.MAX_Y:
+                                            # Wrap to top of screen
+                                            sep_y = other.y - (primary.y - self.MAX_Y)
+                                        elif other.y - other.coll < 0:
+                                            # Wraps to bottom of screen
+                                            sep_y = (other.y + self.MAX_Y) - primary.y
+                                        elif other.y + other.coll > self.MAX_Y:
+                                            # Wrap to top of screen
+                                            sep_y = (other.y - self.MAX_Y) - primary.y
+                                    sep = sqrt(sep_x**2 + sep_y**2)
+
+                                if sep > 0.0 and sep < rd:
+                                    collision = True
+                                else:
+                                    if self.wrap == False:
+                                        case = 4
+                                case += 1
+
+                            if collision:
                                 # Collision detected
                                 ax = sep_x
                                 ay = sep_y
@@ -1056,12 +1120,10 @@ class AsteroidsGame:
                                     other.ay *= scale
 
                 self._update_object(self.asteroids[i], (self.asteroids[i].exp > 0), self.hitbox_debug)
-                if (self.ship.damage and self.ship.exp == 0 and 
-                    self.ship.x < self.asteroids[i].x + self.asteroids[i].coll and 
-                    self.ship.x > self.asteroids[i].x - self.asteroids[i].coll and 
-                    self.ship.y < self.asteroids[i].y + self.asteroids[i].coll and 
-                    self.ship.y > self.asteroids[i].y - self.asteroids[i].coll and 
-                    self.asteroids[i].exp == 0):
+                # Check for ship impact with asteroid (if both at active)
+                if (self.ship.damage and self.ship.exp == 0 and self.asteroids[i].exp == 0
+                    and self._check_object_collision(self.ship, self.asteroids[i]) 
+                ):
                     # Start ship explosion
                     self.ship.exp = 1
                 # Terminate asteroid explosion if slow frame rate
@@ -1148,8 +1210,10 @@ class AsteroidsGame:
         """Update and show explosion."""
         for i in range(0, len(self.expPnts)):
             if self.expPnts[i].active:
-                if self.expPnts[i].x > -self.SCALE and self.expPnts[i].x < self.MAX_X + self.SCALE \
-                    and self.expPnts[i].y > -self.SCALE and self.expPnts[i].y < self.MAX_Y + self.SCALE and self.expPnts[i].exp < 51:
+                if (self.expPnts[i].x > -self.SCALE and self.expPnts[i].x < self.MAX_X + self.SCALE
+                    and self.expPnts[i].y > -self.SCALE and self.expPnts[i].y < self.MAX_Y + self.SCALE 
+                    and self.expPnts[i].exp < 51
+                ):
                     self._draw_point(self.expPnts[i].x, self.expPnts[i].y, self.display.black)
                     self.expPnts[i].x = int(self.expPnts[i].x + self.expPnts[i].ax)
                     self.expPnts[i].y = int(self.expPnts[i].y + self.expPnts[i].ay)
