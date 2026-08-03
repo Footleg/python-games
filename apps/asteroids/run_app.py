@@ -60,9 +60,12 @@ def main():
                 print(f"Increased sleep: {sleep_time:.3f}")
             elif fps < 20:
                 sleep_time += -0.001
+                if sleep_time < 0.001:
+                    sleep_time = 0.001
                 print(f"Decreased sleep: {sleep_time:.3f}")
             sleep(sleep_time)
-        except Exception:
+        except Exception as e:
+            print(e)
             running = False
 
     # Cleanup
