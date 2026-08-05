@@ -42,7 +42,7 @@ class demo_app:
             # Check if enough time passed since last acting on press
             if self.display.ticks_diff(self.display.ticks_ms(),self.last_press) > 100:
                 self.circle_x += 5
-                if self.circle_x > 320:
+                if self.circle_x > self.display.width:
                     self.circle_x = 10
                 print(f"Circle at {self.circle_x},75")
                 self.last_press = self.display.ticks_ms()
@@ -58,6 +58,7 @@ class demo_app:
 
         # Circle should align with rectangle and be the same height
         self.display.circle(self.circle_x, 75, 25, self.display.color_from_rgb(125, 60, 50))
+        self.display.circle(self.circle_x, 200, 25, self.display.color_from_rgb(125, 60, 50), False)
 
         for i in range(10):
             self.display.pixel(10*i, 180, self.display.green)
