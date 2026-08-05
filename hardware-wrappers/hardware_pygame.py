@@ -80,13 +80,16 @@ class Hardware_Wrapper:
     KEY_RUN = pygame.K_RCTRL
     KEY_SHIELD = pygame.K_LCTRL
 
-    def __init__(self, w, h):
+    def __init__(self, w, h, circular=False):
         pygame.init()
         self.width = w
         self.height = h
+        self.circular = circular
         self.screen = pygame.display.set_mode((self.width, self.height))
         pygame.display.set_caption("Tufty2350 Badge Emulator")
         self.font = pygame.freetype.SysFont('Arial', 12)
+        self.fontWidth = 14
+        self.fontHeight = 22
         self.black = [0, 0, 0]
         self.white = [255, 255, 255]
         self.red = [255, 0, 0]
@@ -124,6 +127,8 @@ class Hardware_Wrapper:
             pygame.draw.circle(self.screen, color, (int(x), int(y)), max(int(radius), 1), width=1)
 
     def show(self):
+        if self.circular:
+            self.circle(self.width//2, self.height//2, self.width//2, self.yellow, False)
         pygame.display.flip()
         for event in pygame.event.get():
             if event.type == pygame.QUIT:

@@ -160,6 +160,9 @@ class AsteroidsGame:
         self.SCALE       = int(1000)
         self.MAX_X = self.MAXSCREEN_X * self.SCALE # Calc. once as used a lot
         self.MAX_Y = self.MAXSCREEN_Y * self.SCALE # Calc. once as used a lot
+        self.SCREEN_RADIUS = self.MAX_X // 2
+        self.SCREEN_RADIUS_SQRD = self.SCREEN_RADIUS**2
+        self.scoreY = self.display.fontHeight // 3
 
         # Capture key constants used by the game
         self.KEY_LEFT = hardware.KEY_LEFT 
@@ -395,16 +398,25 @@ class AsteroidsGame:
     
     def _show_small_score(self, colour):
         """Show small fast score using text."""
+        score_places = 0
+        value = self.score.value
+        while value > 0:
+            value //= 10  # Floor division removes the last digit
+            score_places += 1
+        if self.display.circular:
+            if score_places % 2 == 0:
+                xpos = ((self.MAXSCREEN_X + 1) // 2) + (score_places * self.display.fontWidth // 2) - (self.display.fontWidth)
+            else:
+                xpos = ((self.MAXSCREEN_X + 1) // 2) + (score_places * self.display.fontWidth // 2) - (self.display.fontWidth)
+        else:
+            xpos = self.MAXSCREEN_X // 5
         # Blank area behind text, then draw each digit
-        xpos = self.MAXSCREEN_X // 5
-        self.display.fill_rect(xpos - self.score.places + 2, 2, self.score.places + 12, 26, self.display.black)
         num = self.score.value
-        self.score.places = 0
         while num > 0:
-            self.display.text(self.score.digits[num % 10], xpos, 5, colour)
+            self.display.fill_rect(xpos - 1, self.scoreY - 1, self.display.fontWidth, int(self.display.fontHeight) + 1, self.display.black)
+            self.display.text(self.score.digits[num % 10], xpos, self.scoreY, colour)
             num //= 10
-            xpos -= 14
-            self.score.places += 12
+            xpos -= self.display.fontWidth
     
     def _show_big_score(self):
         """Show large custom score."""
@@ -424,12 +436,16 @@ class AsteroidsGame:
     
     def _draw_lives_remaining(self):
         # Uses the letter A from the GAMEOVER letters list as a life indicator
-        self.over_list[1].x = self.MAX_X - self.SCALE * 12
+        spacing = 25 * self.over_list[1].size
+        if self.display.circular:
+            self.over_list[1].x = self.MAX_X // 2 + spacing * 2
+        else:
+            self.over_list[1].x = self.MAX_X - self.SCALE * 12
         # Draw lives in a loop, 'clearing' to blue to wipe themselves out on each move
         # which stamps a copy of the marker onto the screen
         self.over_list[1].back_colour = self.display.black # Black for first draw so old position is erased
         for i in range(0, self.score.lives):
-            self.over_list[1].x -= self.SCALE * 20
+            self.over_list[1].x -= spacing
             self._update_object(self.over_list[1], False)
             # Set back colour to match front so that it acts as a stamp as marker is drawn next
             self.over_list[1].back_colour = self.over_list[1].colour
@@ -446,7 +462,6 @@ class AsteroidsGame:
     def _reset_game(self):
         """Reset the game state"""
         self.score.value = 0
-        self.score.places = 0
         self.score.lives = self.initial_lives
         self.peak_rock_payload = 0
         self.num_asteroids = self.initial_asteroids    # number of asteroids to start level
@@ -457,12 +472,18 @@ class AsteroidsGame:
         if self.title_fps == 0:
             # Calc mean title fps
             self.title_fps = self._fps_tracked // self._title_frm_count
-            if self.title_fps > 22:
+            if self.title_fps > 22 and self.display.circular == False:
                 self.wrap = True
 
         # Set up letter A from GAMEOVER to act as a lives indicator
-        self.over_list[1].size = self.SCALE * 8 // 10
-        self.over_list[1].y = self.SCALE * 20 #30000
+        if self.display.width < 350:
+            self.over_list[1].size = self.SCALE * 6 // 10
+        else:
+            self.over_list[1].size = self.SCALE * 8 // 10
+        if self.display.circular:
+            self.over_list[1].y = self.MAX_Y - self.over_list[1].size * 25
+        else:
+            self.over_list[1].y = self.SCALE * 20
         self.over_list[1].colour = self.display.blue
         # Reset title letters for next title sequence
         for i in self.titleLetts:
@@ -693,15 +714,27 @@ class AsteroidsGame:
         else:
             obj.x += obj.ax * 25 // self.fps
             obj.y += obj.ay * 25 // self.fps
-        
-        if obj.x > self.MAX_X:
-            obj.x = 0
-        if obj.x < 0:
-            obj.x = self.MAX_X
+
+        # Wrap in Y the same for any screen shape
         if obj.y > self.MAX_Y:
             obj.y = 0
         if obj.y < 0:
             obj.y = self.MAX_Y
+        # Wrapping in X depends on screen shape
+        if self.display.circular and obj.exp == 0:
+            x_centre = obj.x - self.SCREEN_RADIUS
+            x_max = sqrt(self.SCREEN_RADIUS_SQRD - (obj.y - self.SCREEN_RADIUS)**2) + (self.SCALE * 4)
+            if x_centre < -x_max or x_centre > x_max:
+                if x_centre < 0:
+                    obj.x = x_max + self.SCREEN_RADIUS
+                else:
+                    obj.x = -x_max + self.SCREEN_RADIUS
+                obj.y = -(obj.y - self.SCREEN_RADIUS) + self.SCREEN_RADIUS
+        else:
+            if obj.x > self.MAX_X:
+                obj.x = 0
+            if obj.x < 0:
+                obj.x = self.MAX_X
         
         obj.deg += obj.tumble * 25 // self.fps
         while obj.deg > 359:

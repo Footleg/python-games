@@ -76,6 +76,9 @@ class Hardware_Wrapper:
     def __init__(self):
         self.width = screen.width
         self.height = screen.height
+        self.circular = False
+        self.fontWidth = 14
+        self.fontHeight = 20
         self.black = color.rgb(0, 0, 0)
         self.white = color.rgb(255, 255, 255)
         self.red = color.rgb(255, 0, 0)

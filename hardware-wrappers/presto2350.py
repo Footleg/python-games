@@ -103,6 +103,9 @@ class Hardware_Wrapper:
 
         self.width = WIDTH
         self.height = HEIGHT
+        self.circular = False
+        self.fontWidth = 14
+        self.fontHeight = 20
         self.black = screen.create_pen(0, 0, 0)
         self.white = screen.create_pen(255, 255, 255)
         self.red = screen.create_pen(255, 0, 0)

@@ -30,7 +30,7 @@ from asteroids import AsteroidsGame
 def main():
     """Main entry point for the game launcher."""
     # Create the display device with the resolution of your choice
-    display = Hardware_Wrapper(800, 600) #(320, 240) (400, 300) (640, 480) (800, 600) (1600, 960) 
+    display = Hardware_Wrapper(400, 400) # (240, 240, True) (320, 240) (400, 300) (640, 480) (800, 600) (1600, 960) 
     
     # Set font size for this app
     display.set_font('Arial', 28)
