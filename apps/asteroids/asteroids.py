@@ -538,7 +538,7 @@ class AsteroidsGame:
     def _init_asteroid(self, obj):
         """Set initial parameters for a newly created asteroid."""
         obj.active = True
-        self._perimeter(obj)
+        self._perimeter(obj) # Set position randomly on screen perimeter
         obj.size = self.SCALE * self.asteroid_max_size + 1
         obj.calc_coll(self.hitbox_scale)
         obj.tumble = rotn[randint(0, 5)]
@@ -1030,6 +1030,9 @@ class AsteroidsGame:
                             # Wrap to left side of screen
                             sepX = objPoint.x - (objPerimeter.x - self.MAX_X)
                             doCheck = case == 1 # Only check if only wrapping x
+                    else:
+                        sepX = objPoint.x - objPerimeter.x
+
                     if case >= 2:
                         # Wrap in y if near screen edge
                         if objPerimeter.y - objPerimeter.coll < 0:
