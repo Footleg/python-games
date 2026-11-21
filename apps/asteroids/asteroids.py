@@ -1,21 +1,80 @@
 """ 
-# A hardware agnostic game implementation by Footleg, based on game code published under a 
-# GPL-3.0 license at https://github.com/samneggs/pi-pico
-#
-# Compared to the original code, this port refactors the game into a reusable class
-# where a hardware wrapper class is passed in, so it can be used with any device. 
-# The game class knows nothing about the hardware it is running on. The original code
-# controlled the game loops so animation sequences could run in their own loops. In this
-# version the game clock is controlled by the application outside the game class, so all
-# animations need to render just one frame before returning control to the host program.
-# This requires state to be stored in the class between frames. The game has also been
-# rewritten to scale to different sizes of display. 
+# A hardware agnostic game implementation by Footleg.
 # 
-# Derived from game code by github user samneggs published in 2021.
+# Based on code published under a GPL-3.0 license at https://github.com/samneggs/pi-pico in 2021.
+#
+# Footleg has refactored the original code into a reusable class where a hardware wrapper class 
+# is passed in, so it can be used with any device. The game class knows nothing about the hardware 
+# it is running on. The original code controlled the game loops so animation sequences could run 
+# in their own loops. In this version the game clock is controlled by the application outside the 
+# game class, so all animations need to render just one frame before returning control to the host 
+# program. This requires state to be stored in the class between frames.
+# 
+# With the ability to potentially run on any hardware I have rewritten the game to scale to 
+# different sizes of display. This required much display-area based gameplay tuning so it remained
+# fun at different scales. Now you can shoot rocks in a vast area of space on a large display. It
+# may look calm initially with a few distance rocks and lots of space to fly around in, but it
+# quickly gets chaotic as rocks split in two over and over. A physics engine has been added
+# so now the rocks bounce off each other, and your shield. Suddenly you can find yourself being
+# bounced around in space like a billiard ball.
 #
 # This version copyright (C) 2026 Paul Fretwell - aka 'Footleg'
 # 
 # Released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
+
+   FIXED: Prevent ship still being able to fire and thrust while its exploding.
+   FIXED: Exploding ship parts need to continue moving in the direction of the ship.
+   FIXED: Lives markers steal the A from GAME OVER message.
+   FIXED: Scores and Lives are not being displayed. Seem to be drawn and immediately cleared.
+   FIXED: Game Over text is not centred on all screen sizes.
+   FIXED: Thrust kills frame rate on Tufty badge. Limit if fps drops below 20
+   FIXED: Rate of ship slowing needs to be proportional to speed
+   FIXED: Hitbox of asteroids is too small, so ship appears to pass through them.
+   FIXED: Missiles can double hit asteroids, so a big rock splits and the same 
+          missile hits one of the children before being deactivated.
+   FIXED: Objects are not drawn across screen wrap boundaries, so larger rocks
+          suddenly jump from one side of the screen to the other. 
+   FIXED: Calculate total rock payload of game (total asteroids if all broke down to smallest).
+          Introduce a new rock if it falls below a threshold to avoid the almost empty screen
+          as rocks are taken out.
+   FIXED: Levels get easier as more rocks are hit, not harder.
+   FIXED: Once new rocks start spawning they keep on doing so way too fast.
+   FIXED: Peak rock payload is not reset on start of new game.
+   FIXED: Wrap object collision detection, so collisions are detected with wrapped
+          portions of asteroids, and wrapped portions can be hit by missiles.
+   FIXED: Measure fps in title sequence to set feature toggles if frame rate below a threshold.
+   FIXED: Increase rock minimum speed on each addition.
+   FIXED: Too many fragmenting asteroids kills fps. Reduce fragments when multiple hits.
+   FIXED: Hitboxes are square. Change to object centre distance basis.
+    DONE: Replace red ship with bubble shield for protection. Make it possible to activate in game.
+    DONE: Asteroids can overlap when they split. Make them deflect off each other.
+    DONE: Make movement speed time based so not affected by frame rate.
+    DONE: Make shield stay on for a few seconds after the last bounce.
+    DONE: Add shield off period before allowing re-activation.
+    DONE: Splitting of asteroids does not conserve momentum. Needs replimentation.
+    DONE: Use wrapped collision detection for ship both for asteroids collisions and shield bounces.
+    DONE: Ship should be able to shoot itself.
+    DONE: Support circular screen wrapping.
+    DONE: Centre score and set spacing based on font size per hardware device.
+    DONE: Shrink life markers on smaller screens and move to bottom for circular screens.
+    DONE: Missiles travel too far on bigger screens, and are too closely spaced at slower frame rates.
+    DONE: Missiles pass through asteroids in the bottom left screen corner.
+    DONE: Add rotational momentum to ship.
+    DONE: Transfer rotation to ship on collision with asteroids.
+    TODO: Rewrite Vector Glyphs implementation to use dictionary of glyph objects
+    TODO: If you manage to shoot all the rocks, no new rocks spawn (BUG).
+    TODO: On Tildagon where screen is cleared each frame, the shot yourself message does not persist.
+    TODO: Missiles live after the game restarts if on screen from last game.
+    TODO: Final Score is not centred on larger screens.
+    TODO: Add high scores saving.
+    TODO: Add flying saucer which shoots towards ship position. These bullets should also hit rocks, but 
+          not increment the score. This will force player to move.
+    TODO: Shooting flyling saucer should increment lives.
+    TODO: Hitboxes circles are not centred on mean distance of points from centre.
+    TODO: Missiles have ship velocity added to them, which means you can create 
+          stationary missiles when flying pointing backwards. These need to eventually expire.
+    TODO: Ship should fragment into more pieces when it is hit.
+    TODO: Add special weapons. Massive promity pulse and cluster bombs.
 """ 
 from math import sin,cos,radians,sqrt
 from random import randint
@@ -45,35 +104,39 @@ class Obj_point():
 
 class Vector_Object():
     """ Used for all vector objects (ship, asteroids, letters for game messages) """
-    def __init__(self, object_type, ptdeg, ptrad, pts, tumble, x, y, size, display):
-        self.x = x # 230000 
-        self.y = y # 125000 
-        self.ax = 0 #randint(-40,40)*10 #10 # accel x
-        self.ay = 0 #randint(-40,40)*10 # accel y 
-        self.deg = 0                 # degrees obj is pointing
-        self.size = size             # size of obj
-        self.scale = 1.0             # scale of obj
-        self.coll = self.size        # collision h and w (converted to mean radius using calc_coll later)
-        self.exp = 0                 # explode progression
-        self.damage = True           # ship can take damage
-        self.pt = []                 # active points
-        self.ptrad = ptrad           # radius - points
-        self.ptdeg = ptdeg           # degrees - points
-        self.pts = pts               # number of points
-        self.tumble = tumble         # degress added for tumbling
-        self.active = True           # show on screen, move...
-        self.back_colour = display.black
-        self.colour = display.white 
+    def __init__(self, object_type, glyph, tumble, x, y, size, colour, backcolour):
+        self.x = x                     # position x 
+        self.y = y                     # position y
+        self.ax = 0                    # accel x
+        self.ay = 0                    # accel y 
+        self.deg = 0                   # degrees obj is pointing
+        self.size = size               # size of obj
+        self.scale = 1.0               # scale of obj
+        self.coll = self.size          # collision h and w (converted to mean radius using calc_coll later)
+        self.exp = 0                   # explode progression
+        self.damage = True             # ship can take damage
+        self.pt = []                   # active points
+        self.ptrad = glyph.rad         # radius - points
+        self.ptdeg = glyph.deg         # degrees - points
+        self.pts = len(glyph.rad) * 2  # number of points (double the number of glyph points as converted to lines between them)
+        self.tumble = tumble           # degress added for tumbling
+        self.active = True             # show on screen, move...
+        self.back_colour = backcolour
+        self.colour = colour 
         self.active_exhaust = 0
         self.type = object_type
         self.spin_thrust = 0.0
+
+        for i in range(0, self.pts):
+            self.pt.append(Obj_point())
+
 
     def calc_coll(self, scale=1.0):
         """ Sets collision radius to mean of object points radius """
         mean_rad = 0
         for i in range(len(self.ptrad)-1):
             mean_rad += self.ptrad[i];
-        mean_rad = int(self.size * self.scale * scale * mean_rad) // (len(self.ptrad)-1)
+        mean_rad = int(self.size * self.scale * scale * mean_rad) // ((len(self.ptrad)-1) * 4)
         self.coll = mean_rad
 
 class Score():
@@ -89,63 +152,45 @@ class GAME_MODE():
     PLAY = 2
     GAME_OVER = 3
 
+# Objects are defined in terms of radial coordinates by an array of angles and an array of distances from the centre
+class Glyph():
+    deg: list[int]
+    rad: list[int]
+    char: str = ""
+
+    def __init__(self,deg,rad,char):
+        self.deg = deg
+        self.rad = rad
+        self.char = char
+
 # Static data for UI elements (shared across instances)
 rotn = [-3,-2,-1,1,2,3] # tumble, removed zero
-
-# Letter definitions for title
-let_deg = []
-let_rad = []
-
-# Score digit definitions
-score_deg = []
-score_rad = []
 scoring = [0,100,50,30,20,15,10,4,2,1] # points scored for each asteroid size
+VECTORSCALE = 40000 # Object radii are divided by this when plotting on screen
 
-# Objects are defined in terms of radial coordinates by an array of angles and an array of distances from the centre
-let_deg.append([54,270,126,90,54])                      # A
-let_rad.append([17,18,17,4,17])
-let_deg.append([306,270,234,54,90,126])                 # S
-let_rad.append([17,18,17,17,18,17])
-let_deg.append( [234, 306, 270, 90] )                   # T   
-let_rad.append( [17, 17, 12, 14] )
-let_deg.append( [306, 234, 0, 126, 54] )                # E
-let_rad.append( [17, 17, 0, 17, 17] )
-let_deg.append( [0, 306, 270, 234, 126, 191, 0, 60] )   # R
-let_rad.append( [0, 17, 16, 17, 17, 10, 0, 16] )       
-let_deg.append( [306, 270, 234, 126, 90, 54, 306] )     # O
-let_rad.append( [17, 16, 17, 17, 16, 17, 17] )         
-let_deg.append( [306, 270, 234, 270, 90, 54, 90, 126] ) # I
-let_rad.append( [17, 16, 17, 14, 14, 17, 16, 17] )
-let_deg.append( [234, 270, 0, 90, 126, 234] )           # D
-let_rad.append( [17, 14, 10, 14, 17, 17] )
-let_deg.append([306,270,234,54,90,126])                 # S
-let_rad.append([17,18,17,17,18,17])
-let_deg.append( [126, 234, 0, 306, 54] )                # M
-let_rad.append( [17, 17, 0, 17, 17] )
-let_deg.append( [234, 90, 306] )                        # V
-let_rad.append( [17, 18, 17] )
-
-score_deg.append( [306, 270, 234, 126, 90, 54, 306] )    # 0
-score_rad.append( [17, 18, 17, 17, 18, 17, 17] )
-score_deg.append( [90, 270, 234] )                       # 1
-score_rad.append( [18, 18, 17] )                        
-score_deg.append( [234, 270, 306, 126, 90, 54] )         # 2
-score_rad.append( [17, 18, 17, 17, 18, 17] )            
-score_deg.append( [234, 270, 306, 0, 54, 90, 126] )      # 3
-score_rad.append( [17, 18, 17, 0, 17, 18, 17] )         
-score_deg.append( [90, 270, 180, 0] )                    # 4
-score_rad.append( [18, 18, 18, 0] )
-score_deg.append( [306, 270, 234, 180, 0, 54, 90, 126] ) # 5
-score_rad.append( [17, 18, 17, 10, 10, 17, 18, 17] )
-score_deg.append( [306, 270, 234, 126, 90, 54, 0, 180] ) # 6
-score_rad.append( [17, 18, 17, 17, 18, 17, 0, 10] ) 
-score_deg.append( [234, 270, 306, 90] )                  # 7
-score_rad.append( [17, 18, 17, 18] )
-score_deg.append( [270, 306, 126, 90, 54, 234, 270] )    # 8
-score_rad.append( [18, 17, 17, 18, 17, 17, 18] )
-score_deg.append( [306, 0, 234, 270, 306, 90] )          # 9
-score_rad.append( [17, 0, 17, 18, 17, 18] )
-
+# Text character definitions for titles and scores
+CHAR_PRESETS: dict[str, Glyph] = {
+    "A": Glyph([54, 270, 126, 90, 54], [68, 72, 68, 16, 68], "A"),
+    "S": Glyph([306, 270, 234, 54, 90, 126], [68, 72, 68, 68, 72, 68], "S"),
+    "T": Glyph([234, 306, 270, 90], [68, 68, 48, 56], "T"),
+    "E": Glyph([306, 234, 0, 126, 54], [68, 68, 0, 68, 68], "E"),
+    "R": Glyph([0, 306, 270, 234, 126, 191, 0, 60], [0, 68, 64, 68, 68, 40, 0, 64], "R"),
+    "O": Glyph([306, 270, 234, 126, 90, 54, 306], [68, 64, 68, 68, 64, 68, 68], "O"),
+    "I": Glyph([306, 270, 234, 270, 90, 54, 90, 126], [68, 64, 68, 56, 56, 68, 64, 68], "I"),
+    "D": Glyph([234, 270, 0, 90, 126, 234], [68, 56, 40, 56, 68, 68], "D"),
+    "M": Glyph([126, 234, 0, 306, 54], [68, 68, 0, 68, 68], "M"),
+    "V": Glyph([234, 90, 306], [68, 72, 68], "V"),
+    "0": Glyph([306, 270, 234, 126, 90, 54, 306], [68, 72, 68, 68, 72, 68, 68], "0"),
+    "1": Glyph([90, 270, 234], [72, 72, 68], "1"),
+    "2": Glyph([234, 270, 306, 126, 90, 54], [68, 72, 68, 68, 72, 68], "2"),
+    "3": Glyph([234, 270, 306, 0, 54, 90, 126], [68, 72, 68, 0, 68, 72, 68], "3"),
+    "4": Glyph([90, 270, 180, 0], [72, 72, 72, 0], "4"),
+    "5": Glyph([306, 270, 234, 180, 0, 54, 90, 126], [68, 72, 68, 40, 40, 68, 72, 68], "5"),
+    "6": Glyph([306, 270, 234, 126, 90, 54, 0, 180], [68, 72, 68, 68, 72, 68, 0, 40], "6"),
+    "7": Glyph([234, 270, 306, 90], [68, 72, 68, 72], "7"),
+    "8": Glyph([270, 306, 126, 90, 54, 234, 270], [72, 68, 68, 72, 68, 68, 72], "8"),
+    "9": Glyph([306, 0, 234, 270, 306, 90], [68, 0, 68, 72, 68, 72], "9"),
+}
 
 class AsteroidsGame:
     """ Main game class that encapsulates all asteroids game logic.
@@ -209,7 +254,8 @@ class AsteroidsGame:
         self.addingRocks = True
 
         # Single objects
-        self.ship = self._init_obj(Obj_Types.SHIP, [0, 140, 220, 0], [3, 3, 3, 3], 8, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE)
+        shipGlyph = Glyph([0, 140, 180, 220, 0], [15, 15, 10, 15, 15],"^")
+        self.ship = Vector_Object(Obj_Types.SHIP, shipGlyph, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE, self.display.white, self.display.black)
         self.ship.coll = self.ship.size * 4 # Sets size of shield collision boundary
         self.ship.colour = self.display.green
         self.shield_was_on = False
@@ -291,7 +337,24 @@ class AsteroidsGame:
     def _init_title_letts(self):
         """Initialize title letter objects."""
         for i in range(0, 9):
-            self.titleLetts.append(self._init_obj(Obj_Types.LETTER, let_deg[i], let_rad[i], len(let_deg[i] * 2), 0, 0, 0, self.SCALE))
+            if i == 0:
+                self.titleLetts.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["A"], 0, 0, 0, self.SCALE, self.display.white, self.display.black))
+            elif i == 1:
+                self.titleLetts.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["S"], 0, 0, 0, self.SCALE, self.display.white, self.display.black))
+            elif i == 2:
+                self.titleLetts.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["T"], 0, 0, 0, self.SCALE, self.display.white, self.display.black))
+            elif i == 3:
+                self.titleLetts.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["E"], 0, 0, 0, self.SCALE, self.display.white, self.display.black))
+            elif i == 4:
+                self.titleLetts.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["R"], 0, 0, 0, self.SCALE, self.display.white, self.display.black))
+            elif i == 5:
+                self.titleLetts.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["O"], 0, 0, 0, self.SCALE, self.display.white, self.display.black))
+            elif i == 6:
+                self.titleLetts.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["I"], 0, 0, 0, self.SCALE, self.display.white, self.display.black))
+            elif i == 7:
+                self.titleLetts.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["D"], 0, 0, 0, self.SCALE, self.display.white, self.display.black))
+            else:
+                self.titleLetts.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["S"], 0, 0, 0, self.SCALE, self.display.white, self.display.black))
             self.titleLetts[i].ax = 0
             self.titleLetts[i].ay = 0
             self.titleLetts[i].size = 0
@@ -299,14 +362,14 @@ class AsteroidsGame:
     
     def _init_game_over(self):
         """Initialize game over text objects."""
-        self.over_list.append(self._init_obj(Obj_Types.LETTER, score_deg[6], score_rad[6], len(score_deg[6] * 2), 0, 0, 0, 0))  # G
-        self.over_list.append(self._init_obj(Obj_Types.LETTER, let_deg[0], let_rad[0], len(let_deg[0] * 2), 0, 0, 0, 0))        # A
-        self.over_list.append(self._init_obj(Obj_Types.LETTER, let_deg[9], let_rad[9], len(let_deg[9] * 2), 0, 0, 0, 0))        # M
-        self.over_list.append(self._init_obj(Obj_Types.LETTER, let_deg[3], let_rad[3], len(let_deg[3] * 2), 0, 0, 0, 0))        # E
-        self.over_list.append(self._init_obj(Obj_Types.LETTER, let_deg[5], let_rad[5], len(let_deg[5] * 2), 0, 0, 0, 0))        # O
-        self.over_list.append(self._init_obj(Obj_Types.LETTER, let_deg[10], let_rad[10], len(let_deg[10] * 2), 0, 0, 0, 0))     # V
-        self.over_list.append(self._init_obj(Obj_Types.LETTER, let_deg[3], let_rad[3], len(let_deg[3] * 2), 0, 0, 0, 0))        # E
-        self.over_list.append(self._init_obj(Obj_Types.LETTER, let_deg[4], let_rad[4], len(let_deg[4] * 2), 0, 0, 0, 0))        # R
+        self.over_list.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["6"], 0, 0, 0, 0, self.display.white, self.display.black))
+        self.over_list.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["A"], 0, 0, 0, 0, self.display.white, self.display.black))
+        self.over_list.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["M"], 0, 0, 0, 0, self.display.white, self.display.black))
+        self.over_list.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["E"], 0, 0, 0, 0, self.display.white, self.display.black))
+        self.over_list.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["O"], 0, 0, 0, 0, self.display.white, self.display.black))
+        self.over_list.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["V"], 0, 0, 0, 0, self.display.white, self.display.black))
+        self.over_list.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["E"], 0, 0, 0, 0, self.display.white, self.display.black))
+        self.over_list.append(Vector_Object(Obj_Types.LETTER, CHAR_PRESETS["R"], 0, 0, 0, 0, self.display.white, self.display.black))
     
     def _show_title(self, objs):
         """ Animated title screen update frame. """
@@ -405,7 +468,26 @@ class AsteroidsGame:
     def _init_big_score(self):
         """Initialize big score display objects."""
         for i in range(0, 10):
-            self.score_list.append(self._init_obj(Obj_Types.NUMBER, score_deg[i], score_rad[i], len(score_deg[i] * 2), 0, 0, 8 * self.SCALE, self.SCALE))
+            if i == 0:
+                self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS["0"], 0, 0, 8 * self.SCALE, self.SCALE, self.display.white, self.display.black))
+            elif i == 1:
+                self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS["1"], 0, 0, 8 * self.SCALE, self.SCALE, self.display.white, self.display.black))
+            elif i == 2:
+                self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS["2"], 0, 0, 8 * self.SCALE, self.SCALE, self.display.white, self.display.black))
+            elif i == 3:
+                self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS["3"], 0, 0, 8 * self.SCALE, self.SCALE, self.display.white, self.display.black))
+            elif i == 4:
+                self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS["4"], 0, 0, 8 * self.SCALE, self.SCALE, self.display.white, self.display.black))
+            elif i == 5:
+                self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS["5"], 0, 0, 8 * self.SCALE, self.SCALE, self.display.white, self.display.black))
+            elif i == 6:
+                self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS["6"], 0, 0, 8 * self.SCALE, self.SCALE, self.display.white, self.display.black))
+            elif i == 7:
+                self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS["7"], 0, 0, 8 * self.SCALE, self.SCALE, self.display.white, self.display.black))
+            elif i == 8:
+                self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS["8"], 0, 0, 8 * self.SCALE, self.SCALE, self.display.white, self.display.black))
+            else:
+                self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS["9"], 0, 0, 8 * self.SCALE, self.SCALE, self.display.white, self.display.black))
             self.score_list[i].y = self.MAX_Y * 7 // 10
             self.score_list[i].ax = 0
             self.score_list[i].ay = 0
@@ -511,13 +593,6 @@ class AsteroidsGame:
         # Clear screen ready for new game
         self.display.fill(self.display.black)
     
-    def _init_obj(self, object_type, ptdeg, ptrad, pts, tumble, x, y, size):
-        """Create a game object."""
-        obj = Vector_Object(object_type, ptdeg, ptrad, pts, tumble, x, y, size, self.display)
-        for i in range(0, obj.pts):
-            obj.pt.append(Obj_point())
-        return obj
-    
     def _init_asteroids(self):
         """Create asteroids list one time."""
         for j in range(0, self.max_asteroids):
@@ -530,9 +605,9 @@ class AsteroidsGame:
                 degs[len(degs)-1] = 0
             else:
                 degs.append(0)
-            self.asteroids.append(self._init_obj(Obj_Types.ASTEROID, degs,
-                                                [14] + [randint(12, 17) for _ in range(len(degs) - 2)] + [14],
-                                                len(degs)*2, rotn[randint(0, 5)], 0, 0, 3 * self.SCALE + 1))
+            rads = [56] + [randint(12, 17) * 4 for _ in range(len(degs) - 2)] + [56]
+            astrnd = Glyph(degs,rads,"*")
+            self.asteroids.append(Vector_Object(Obj_Types.ASTEROID, astrnd, rotn[randint(0, 5)], 0, 0, 3 * self.SCALE + 1, self.display.white, self.display.black))
             self.asteroids[j].scale = 0.5
             self._perimeter(self.asteroids[j])
             self.asteroids[j].ax = 0
@@ -799,10 +874,10 @@ class AsteroidsGame:
                 deg2 -= 360
             if explode:
                 obj.size += 10
-            obj.pt[i].x = int(obj.ptrad[i // 2] * obj.size * obj.scale * self.icos[deg1] // 10000 + obj.x)
-            obj.pt[i].y = int(obj.ptrad[i // 2] * obj.size * obj.scale * self.isin[deg1] // 10000 + obj.y)
-            obj.pt[i + 1].x = int(obj.ptrad[1 + i // 2] * obj.size * obj.scale * self.icos[deg2] // 10000 + obj.x)
-            obj.pt[i + 1].y = int(obj.ptrad[1 + i // 2] * obj.size * obj.scale * self.isin[deg2] // 10000 + obj.y)
+            obj.pt[i].x = int(obj.ptrad[i // 2] * obj.size * obj.scale * self.icos[deg1] // VECTORSCALE + obj.x)
+            obj.pt[i].y = int(obj.ptrad[i // 2] * obj.size * obj.scale * self.isin[deg1] // VECTORSCALE + obj.y)
+            obj.pt[i + 1].x = int(obj.ptrad[1 + i // 2] * obj.size * obj.scale * self.icos[deg2] // VECTORSCALE + obj.x)
+            obj.pt[i + 1].y = int(obj.ptrad[1 + i // 2] * obj.size * obj.scale * self.isin[deg2] // VECTORSCALE + obj.y)
     
     def _thrust(self):
         """Apply thrust to ship."""
@@ -829,8 +904,8 @@ class AsteroidsGame:
                     self.exhausty[i + 1].active = True
                     self.exhausty[i].x = self.ship.pt[2].x
                     self.exhausty[i].y = self.ship.pt[2].y
-                    self.exhausty[i + 1].x = self.ship.pt[3].x
-                    self.exhausty[i + 1].y = self.ship.pt[3].y
+                    self.exhausty[i + 1].x = self.ship.pt[6].x
+                    self.exhausty[i + 1].y = self.ship.pt[6].y
                     if self.ship.deg > 179:
                         deg = int(self.ship.deg) - 180
                     else:
