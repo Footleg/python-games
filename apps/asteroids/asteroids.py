@@ -48,6 +48,7 @@
    FIXED: Hitboxes are square. Change to object centre distance basis.
    FIXED: Ship to asteroid collisions use only centre point of ship, so parts of ship can pass 
           through asteroids.
+   FIXED: Final Score is not centred on larger screens.
     DONE: Replace red ship with bubble shield for protection. Make it possible to activate in game.
     DONE: Asteroids can overlap when they split. Make them deflect off each other.
     DONE: Make movement speed time based so not affected by frame rate.
@@ -68,7 +69,6 @@
     TODO: If you manage to shoot all the rocks, no new rocks spawn (BUG).
     TODO: On Tildagon where screen is cleared each frame, the shot yourself message does not persist.
     TODO: Missiles live after the game restarts if on screen from last game.
-    TODO: Final Score is not centred on larger screens.
     TODO: Add high scores saving.
     TODO: Add flying saucer which shoots towards ship position. These bullets should also hit rocks, but 
           not increment the score. This will force player to move.
@@ -88,12 +88,9 @@
 from math import sin,cos,radians,sqrt,floor
 from random import randint
 import array
-
-class Obj_Types():
-    SHIP = 1
-    ASTEROID = 2
-    LETTER = 3
-    NUMBER = 4
+from score_manager import Scores
+from vector_objs import Vector_Object, Obj_Types
+from glyphs import CHAR_PRESETS, Glyph
 
 class Point():
     def __init__(self):
@@ -106,101 +103,16 @@ class Point():
         self.deg = 0
         self.active = 0
         
-class Obj_point():
-    def __init__(self):
-        self.x = 0
-        self.y = 0
-
-class Vector_Object():
-    """ Used for all vector objects (ship, asteroids, letters for game messages) """
-    def __init__(self, object_type, glyph, tumble, x, y, size, colour, backcolour):
-        self.x = x                     # position x 
-        self.y = y                     # position y
-        self.ax = 0                    # accel x
-        self.ay = 0                    # accel y 
-        self.deg = 0                   # degrees obj is pointing
-        self.size = size               # size of obj
-        self.scale = 1.0               # scale of obj
-        self.coll = self.size          # collision h and w (converted to mean radius using calc_coll later)
-        self.exp = 0                   # explode progression
-        self.damage = True             # ship can take damage
-        self.pt = []                   # active points
-        self.ptrad = glyph.rad         # radius - points
-        self.ptdeg = glyph.deg         # degrees - points
-        self.pts = len(glyph.rad) * 2  # number of points (double the number of glyph points as converted to lines between them)
-        self.tumble = tumble           # degrees added for tumbling
-        self.active = True             # show on screen, move...
-        self.back_colour = backcolour
-        self.colour = colour 
-        self.type = object_type
-        # Additional properties only for ships
-        if object_type == Obj_Types.SHIP:
-            self.lives = 0
-            self.active_exhaust = 0
-            self.spin_thrust = 0.0
-
-        for i in range(0, self.pts):
-            self.pt.append(Obj_point())
-
-
-    def calc_coll(self, scale=1.0):
-        """ Sets collision radius to mean of object points radius """
-        mean_rad = 0
-        for i in range(len(self.ptrad)-1):
-            mean_rad += self.ptrad[i];
-        mean_rad = int(self.size * self.scale * scale * mean_rad) // ((len(self.ptrad)-1) * 4)
-        self.coll = mean_rad
-
 class GAME_MODE():
     TITLE = 1
     PLAY = 2
     GAME_OVER = 3
     HIGH_SCORE = 4
 
-# Glyph objects are defined in terms of radial coordinates by an array of angles and an array of distances from the centre
-class Glyph():
-    deg: list[int]
-    rad: list[int]
-    char: str = ""
-
-    def __init__(self,deg,rad,char):
-        self.deg = deg
-        self.rad = rad
-        self.char = char
-
 # Static data for UI elements (shared across instances)
 rotn = [-3,-2,-1,1,2,3] # tumble, removed zero
 scoring = [0,100,50,30,20,15,10,4,2,1] # points scored for each asteroid size
 VECTORSCALE = 40000 # Object radii are divided by this when plotting on screen
-
-# Text character definitions for titles and scores
-CHAR_PRESETS: dict[str, Glyph] = {
-    "A": Glyph([54, 270, 126, 90, 54], [68, 72, 68, 16, 68], "A"),
-    "B": Glyph([0, 306, 270, 234, 126, 90, 54, 0, 180], [9, 45, 67, 67, 67, 64, 54, 9, 39], "B"),
-    "C": Glyph([306, 270, 234, 126, 90, 54], [60, 64, 60, 60, 64, 62], "C"),
-    "D": Glyph([234, 270, 0, 90, 126, 234], [68, 56, 40, 56, 68, 68], "D"),
-    "E": Glyph([306, 234, 0, 126, 54], [68, 68, 0, 68, 68], "E"),
-    "F": Glyph([306, 234, 194, 54, 166, 126], [68, 68, 41, 0, 41, 68], "F"),
-    "G": Glyph([306, 270, 234, 126, 90, 54, 10, 35], [68, 66, 68, 68, 66, 68, 40, 12], "G"),
-    "I": Glyph([306, 270, 234, 270, 90, 54, 90, 126], [68, 64, 68, 56, 56, 68, 64, 68], "I"),
-    "M": Glyph([126, 234, 0, 306, 54], [68, 68, 0, 68, 68], "M"),
-    "O": Glyph([306, 270, 234, 126, 90, 54, 306], [64, 64, 64, 64, 64, 64, 64], "O"),
-    "R": Glyph([0, 306, 270, 234, 126, 191, 0, 60], [0, 68, 64, 68, 68, 40, 0, 64], "R"),
-    "S": Glyph([306, 270, 234, 54, 90, 126], [68, 72, 68, 68, 72, 68], "S"),
-    "T": Glyph([234, 306, 270, 90], [68, 68, 48, 56], "T"),
-    "V": Glyph([234, 90, 306], [68, 72, 68], "V"),
-    "-": Glyph([0, 180], [24, 24], "-"),
-    "0": Glyph([306, 270, 234, 126, 90, 54, 306, 126], [68, 72, 68, 68, 72, 68, 68, 68], "0"),
-    "1": Glyph([90, 270, 234], [72, 72, 68], "1"),
-    "2": Glyph([234, 270, 306, 126, 90, 54], [68, 72, 68, 68, 72, 68], "2"),
-    "3": Glyph([234, 270, 306, 0, 54, 90, 126], [68, 72, 68, 0, 68, 72, 68], "3"),
-    "4": Glyph([90, 270, 180, 0], [72, 72, 72, 0], "4"),
-    "5": Glyph([306, 270, 234, 180, 0, 54, 90, 126], [68, 72, 68, 40, 40, 68, 72, 68], "5"),
-    "6": Glyph([306, 270, 234, 126, 90, 54, 0, 180], [68, 72, 68, 68, 72, 68, 0, 40], "6"),
-    "7": Glyph([234, 270, 306, 90], [68, 72, 68, 72], "7"),
-    "8": Glyph([270, 306, 126, 90, 54, 234, 270], [72, 68, 68, 72, 68, 68, 72], "8"),
-    "9": Glyph([306, 0, 234, 270, 306, 90], [68, 0, 68, 72, 68, 72], "9"),
-}
 
 class AsteroidsGame:
     """ Main game class that encapsulates all asteroids game logic.
@@ -269,10 +181,9 @@ class AsteroidsGame:
         self.big_score_frame = 0
         self.score = 0
         self.addingRocks = True
-        self.high_score = 0
-        self.high_score_name = ['-','-','-']
 
         # Single objects
+        self.scoreTracker = Scores(hardware,self._draw_line)
         shipGlyph = Glyph([0, 140, 180, 220, 0], [15, 15, 10, 15, 15],"^")
         self.ship = Vector_Object(Obj_Types.SHIP, shipGlyph, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE, self.display.white, self.display.black)
         self.ship.coll = self.ship.size * 4 # Sets size of shield collision boundary
@@ -290,8 +201,6 @@ class AsteroidsGame:
         self.titleLetts = []           # title letters
         self.over_list = []            # game over text
         self.score_list = []           # in game score digit objects
-        self.final_score_list = []           # end game score digit objects
-        self.high_scorer_list = []     # Initials of highest score holder
         
         # Lookup tables
         self.isin = array.array('i', range(0, 361))
@@ -466,21 +375,9 @@ class AsteroidsGame:
         """Initialize score display objects."""
         for i in range(0, 10):
             self.score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS[str(i)], 0, 0, self.scoreY, self.SCALE // 2, self.display.green, self.display.black))
-
-        for i in range(0, 10):
-            self.final_score_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS[str(i)], 0, 0, self.MAX_Y * 7 // 10, self.bigScoreSize, self.display.white, self.display.black))
-
-        for i in range(0, 3):
-            self.high_scorer_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS[self.high_score_name[i]], 0, 0, self.MAX_Y * 7 // 10, self.SCALE, self.display.white, self.display.black))
     
     def _show_score(self,mode):
         """ Show score during games, at end of game and high score table """
-        if self.score > self.high_score:
-            # New High Score
-            self.high_score = self.score
-            # TODO Put game mode into high score entry mode
-        #else:
-
         # Determine the number of digits
         num = self.score
         chars = len(str(self.score))
@@ -515,8 +412,8 @@ class AsteroidsGame:
                                            self.display.red if self.debug else self.backcolour)
                     self._update_object(self.score_list[digit], False, eraseLast=False)
                 else:
-                    self.final_score_list[digit].x = xPos
-                    self._update_object(self.final_score_list[digit], False, eraseLast=False)
+                    self.scoreTracker.all_glyphs_list[digit].x = xPos
+                    self._update_object(self.scoreTracker.all_glyphs_list[digit], False, eraseLast=False)
                 num //= 10
             else:
                 idx = chars - i - 1
@@ -756,14 +653,14 @@ class AsteroidsGame:
    
     def _update_object(self, obj, explode, hitbox=False, eraseLast=True):
         """Blank out game object, move it and redraw it."""
-        if obj.type == Obj_Types.SHIP and (self.ship.damage == False or self.shield_was_on):
+        if obj.type == Obj_Types.SHIP and (self.ship.shields_on or self.shield_was_on):
             # Hitbox doubles as shield for ship
             hitbox = True
         if eraseLast:
             # Draw over last drawn position in background colour to erase object before move
             self._draw_object_lines(obj, hitbox, obj.back_colour)
         # Clear shield was on flag if shield was off on this cycle
-        if obj.type == Obj_Types.SHIP and self.ship.damage and self.shield_was_on:
+        if obj.type == Obj_Types.SHIP and self.ship.shields_on == False and self.shield_was_on:
             self.shield_was_on = False
             hitbox = False # Prevent hitbox being drawn again
         if (obj.exp > -1 and obj.tumble == 0) or (obj.size > 0 and obj.tumble != 0):
@@ -952,11 +849,11 @@ class AsteroidsGame:
                 #     self.ship.deg = 359
             if self.display.is_key_held(self.KEY_RUN):
                 self._thrust()
-            if (self.display.is_key_held(self.KEY_SHIELD) and self.ship.damage
+            if (self.display.is_key_held(self.KEY_SHIELD) and self.ship.shields_on == False
                 and self.display.ticks_diff(self.display.ticks_us(), self.shield_off_tick) > 500000
             ):
                 self._shields_up()
-            if (self.display.is_key_held(self.KEY_FIRE) and self.ship.damage) or self.demo:
+            if (self.display.is_key_held(self.KEY_FIRE) and self.ship.shields_on == False) or self.demo:
                 if self.rfire > (25 * fps) // 100:
                     self.rfire = 0
                     self._fire()
@@ -1097,7 +994,7 @@ class AsteroidsGame:
                                 # Erase hitbox as asteroid is destroyed
                                 self._draw_circle(self.asteroids[j].x, self.asteroids[j].y, self.asteroids[j].coll, self.asteroids[j].back_colour)
                             self.bullets[i].active = False
-                if self.bullets[i].active and self.ship.damage and self.ship.exp == 0:
+                if self.bullets[i].active and self.ship.shields_on == False and self.ship.exp == 0:
                     # Test ship for collision with missile
                     impact = self._check_object_collision(self.bullets[i],self.ship)
                     if impact:
@@ -1200,7 +1097,7 @@ class AsteroidsGame:
                         else:
                             other = self.ship
                             # Only consider ship for bounce if shield is up
-                            if other.damage:
+                            if other.shields_on == False:
                                 continue
 
                         if other.active and other.exp == 0:
@@ -1295,7 +1192,7 @@ class AsteroidsGame:
 
                 self._update_object(self.asteroids[i], (self.asteroids[i].exp > 0), self.debug)
                 # Check for ship impact with asteroid (if both at active)
-                if (self.ship.damage and self.ship.exp == 0 and self.asteroids[i].exp == 0
+                if (self.ship.shields_on == False and self.ship.exp == 0 and self.asteroids[i].exp == 0
                     and self._check_object_collision(self.ship, self.asteroids[i]) 
                 ):
                     # Start ship explosion
@@ -1424,12 +1321,14 @@ class AsteroidsGame:
             self.ship.exp += 1
     
     def _shields_up(self):
-        self.ship.damage = False
+        self.ship.shields_on = True
         self.shield_was_on = True
         self.shield_on_tick = self.display.ticks_us()
     
     def initialize(self):
-        """Initialize the game. Call this after construction."""
+        """ Initialize the game. Call this after construction. 
+            Called from the primary app, not from within the game.
+        """
         self.display.fill(self.display.black)
         self._init_title_letts()
         self._init_isin()
@@ -1504,8 +1403,8 @@ class AsteroidsGame:
                             size = self.SCALE * self.asteroid_max_size + 1
 
             # Check if shield should be turned off
-            if self.ship.damage == False and self.display.ticks_diff(self.display.ticks_us(), self.shield_on_tick) > 2000000:
-                self.ship.damage = True
+            if self.ship.shields_on and self.display.ticks_diff(self.display.ticks_us(), self.shield_on_tick) > 2000000:
+                self.ship.shields_on = False
                 self.shield_off_tick = self.display.ticks_us()
 
             self.fps = self._calc_fps()
