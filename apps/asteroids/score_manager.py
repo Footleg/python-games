@@ -5,7 +5,7 @@ class Scores:
     """ Score tracking class with high score management and entry UI
     """
 
-    def __init__(self, hardware, drawLineCallback):
+    def __init__(self, hardware, drawGlyphCallback):
         # Create hardware instances
         self.display = hardware
         self.timer = hardware.create_timer()
@@ -27,6 +27,9 @@ class Scores:
         else:
             self.bigScoreSize = int(self.SCALE * 0.6)
 
+        # Store drawing callback
+        self._draw_glyph = drawGlyphCallback
+
         # Capture key constants used by the game
         self.KEY_LEFT = hardware.KEY_LEFT 
         self.KEY_RIGHT = hardware.KEY_RIGHT
@@ -38,6 +41,8 @@ class Scores:
         self.high_score_name = ['-','-','-']
         self.all_glyphs_list = []            # end game score digit objects
         self.high_scorer_list = []           # Initials of highest score holder
+
+        self.edit = False
 
         # Build list of glyph vectors for displaying scores
         for i in range(0, 37):
@@ -55,10 +60,45 @@ class Scores:
     def allGlyphs(self):
         return self.all_glyphs_list
 
-    def checkIfHighScore(self,score):
-        return score > self.high_score
+    def highScoreEntry(self,score):
+        # Score entry will get called every frame until it returns true to indicate that editing has finished
+        editingDone = False
+        if self.edit:
+            # Already editing, render score editor
+            self._show_score()
+            # End editing as edit mode not implemented yet
+            self.edit = False
+        elif score > self.high_score:
+            # New High Score, put into edit mode
+            self.high_score = score
+            self.edit = True
+        else:
+            editingDone = True
 
-    def newHighScoreEntry(self,score):
-        # New High Score
-        self.high_score = score
-        # TODO Put game mode into high score entry mode
+        return editingDone
+
+    def _show_score(self):
+        """ Show score with initials of high scorer """
+        # Determine the number of digits
+        num = self.high_score
+        chars = len(str(self.high_score))
+
+        # Large score at end of game when not a high score
+        charSpacing = 30 * self.bigScoreSize
+        # High score with initials as a prefix
+        chars += 4 # Score digits plus 3 initials and a space
+        xPos = (self.MAX_X + 1 + chars * charSpacing - charSpacing) // 2
+
+        for i in range(chars):
+            if i < chars - 4:
+                digit = num % 10
+            else:
+                digit = 10
+
+            obj = self.all_glyphs_list[digit]
+            obj.x = xPos
+            self._draw_glyph(obj, False, eraseLast=False)
+            num //= 10
+
+            xPos -= charSpacing
+

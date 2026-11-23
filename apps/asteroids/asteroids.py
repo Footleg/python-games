@@ -107,7 +107,6 @@ class GAME_MODE():
     TITLE = 1
     PLAY = 2
     GAME_OVER = 3
-    HIGH_SCORE = 4
 
 # Static data for UI elements (shared across instances)
 rotn = [-3,-2,-1,1,2,3] # tumble, removed zero
@@ -179,11 +178,12 @@ class AsteroidsGame:
         self.game_mode = GAME_MODE.TITLE
         self.title_frame = 0
         self.big_score_frame = 0
+        self.score_edit = False
         self.score = 0
         self.addingRocks = True
 
         # Single objects
-        self.scoreTracker = Scores(hardware,self._draw_line)
+        self.scoreTracker = Scores(hardware,self._update_object)
         shipGlyph = Glyph([0, 140, 180, 220, 0], [15, 15, 10, 15, 15],"^")
         self.ship = Vector_Object(Obj_Types.SHIP, shipGlyph, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE, self.display.white, self.display.black)
         self.ship.coll = self.ship.size * 4 # Sets size of shield collision boundary
@@ -346,13 +346,10 @@ class AsteroidsGame:
                             self.display.fill_rect(self.MAXSCREEN_X * 2 // 10, self.MAXSCREEN_Y * 9 // 16, 
                                                    self.MAXSCREEN_X * 6 // 10, self.MAXSCREEN_Y * 5 // 16, self.display.black)
                             self.display.text("Press Start", self.MAXSCREEN_X // 2 - 50, self.MAXSCREEN_Y * 5 // 8, self.display.white)
-                        else:
-                            # Game Over sequence ends, show score
-                            self._show_score(2)
-                            self.big_score_frame += 1
                             
                     # Set next letter to explode index after all the checks above.
                     self.lett_exp_idx = self.lett_exp_next
+
         elif self.big_score_frame > 0:
             # Show big score for 50 frames after Game Over before returning to title screen
             self.big_score_frame += 1
@@ -361,9 +358,19 @@ class AsteroidsGame:
                 self.title_frame = -1 # So it gets incremented to zero by next frame update
                 self.big_score_frame = 0 # So title sequence does not re-enter this block
                 self.game_mode = GAME_MODE.TITLE
-        else:
+        elif self.game_mode == GAME_MODE.TITLE:
             # Idling on title screen, show star zoom animation
             self._animate_star_zoom(self.title_pos_y + self.max_title_size * 60)
+        else:
+            if self.scoreTracker.highScoreEntry(self.score):
+                # Score editing is finished
+                if self.score_edit == False:
+                    # Just show score as was not a high score
+                    self._show_score(2)
+                self.big_score_frame += 1
+            else:
+                # Still in high score edit, so set flag to avoid showing normal score
+                self.score_edit = True
 
         self.title_frame += 1
         if self.display.is_key_held(self.KEY_START):
@@ -391,12 +398,7 @@ class AsteroidsGame:
                 xPos = charSpacing * 8
         else:
             # Large score at end of game when not a high score
-            # self.display.fill_rect(self.MAXSCREEN_X * 2 // 10, self.MAXSCREEN_Y * 9 // 16, 
-            #                     self.MAXSCREEN_X * 6 // 10, self.MAXSCREEN_Y * 5 // 16, self.backcolour)
             charSpacing = 30 * self.bigScoreSize
-            if mode == 3:
-                # High score with initials as a prefix
-                chars += 4 # Score digits plus 3 initials and a space
             xPos = (self.MAX_X + 1 + chars * charSpacing - charSpacing) // 2
 
         scoreCharW = charSpacing//self.SCALE
@@ -404,22 +406,16 @@ class AsteroidsGame:
         scoreRectY = self.scoreY//self.SCALE - scoreCharH//2
 
         for i in range(chars):
-            if mode != 3 or i < chars - 4:
-                digit = num % 10
-                if mode == 1:
-                    self.score_list[digit].x = xPos
-                    self.display.fill_rect(xPos//self.SCALE - (scoreCharW//2), scoreRectY, scoreCharW, scoreCharH, 
-                                           self.display.red if self.debug else self.backcolour)
-                    self._update_object(self.score_list[digit], False, eraseLast=False)
-                else:
-                    self.scoreTracker.all_glyphs_list[digit].x = xPos
-                    self._update_object(self.scoreTracker.all_glyphs_list[digit], False, eraseLast=False)
-                num //= 10
+            digit = num % 10
+            if mode == 1:
+                self.score_list[digit].x = xPos
+                self.display.fill_rect(xPos//self.SCALE - (scoreCharW//2), scoreRectY, scoreCharW, scoreCharH, 
+                                        self.display.red if self.debug else self.backcolour)
+                self._update_object(self.score_list[digit], False, eraseLast=False)
             else:
-                idx = chars - i - 1
-                if idx < 3:
-                    self.high_scorer_list[idx].x = xPos
-                    self._update_object(self.high_scorer_list[idx], False, eraseLast=False)
+                self.scoreTracker.all_glyphs_list[digit].x = xPos
+                self._update_object(self.scoreTracker.all_glyphs_list[digit], False, eraseLast=False)
+            num //= 10
             xPos -= charSpacing
    
     def _draw_lives_remaining(self):
@@ -445,6 +441,7 @@ class AsteroidsGame:
             i.size = 0
         self.title_frame = 0
         self.big_score_frame = 0
+        self.score_edit = False
         self.game_mode = GAME_MODE.GAME_OVER
 
     def _reset_game(self):
