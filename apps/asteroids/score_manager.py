@@ -5,7 +5,7 @@ class Scores:
     """ Score tracking class with high score management and entry UI
     """
 
-    def __init__(self, hardware, drawGlyphCallback):
+    def __init__(self, hardware, drawGlyphCallback, score_size):
         # Create hardware instances
         self.display = hardware
         self.timer = hardware.create_timer()
@@ -18,14 +18,7 @@ class Scores:
         self.MAX_Y = self.MAXSCREEN_Y * self.SCALE # Calc. once as used a lot
         self.SCREEN_RADIUS = self.MAX_X // 2
         self.SCREEN_RADIUS_SQRD = self.SCREEN_RADIUS**2
-        if self.display.circular:
-            self.scoreY = self.SCALE * 18
-        else:
-            self.scoreY = self.SCALE * 14
-        if self.MAXSCREEN_X > 400:
-            self.bigScoreSize = self.SCALE
-        else:
-            self.bigScoreSize = int(self.SCALE * 0.6)
+        self.bigScoreSize = score_size
 
         # Store drawing callback
         self._draw_glyph = drawGlyphCallback
@@ -37,11 +30,19 @@ class Scores:
         self.KEY_DOWN = hardware.KEY_DOWN
         self.KEY_START = hardware.KEY_START
 
-        self.high_score = 0
-        self.high_score_name = ['-','-','-']
+        self.name_length = 3
+        self.num_names = 5
+        self.edit_idx = 0
+        self.high_scores = []
+        self.high_score_names = []
+        for i in range(self.num_names):
+            name = []
+            for j in range(self.name_length):
+                name.append('-')
+            self.high_score_names.append(name)
+            self.high_scores.append(0)
         self.all_glyphs_list = []            # end game score digit objects
         self.high_scorer_list = []           # Initials of highest score holder
-
         self.edit = False
 
         # Build list of glyph vectors for displaying scores
@@ -54,9 +55,6 @@ class Scores:
                 char = '-'
             self.all_glyphs_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS[char], 0, 0, self.MAX_Y * 7 // 10, self.bigScoreSize, self.display.white, self.display.black))
 
-        for i in range(0, 3):
-            self.high_scorer_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS[self.high_score_name[i]], 0, 0, self.MAX_Y * 7 // 10, self.SCALE, self.display.white, self.display.black))
-
     def allGlyphs(self):
         return self.all_glyphs_list
 
@@ -68,10 +66,17 @@ class Scores:
             self._show_score()
             # End editing as edit mode not implemented yet
             self.edit = False
-        elif score > self.high_score:
-            # New High Score, put into edit mode
-            self.high_score = score
+        elif score > self.high_scores[len(self.high_scores)-1]:
+            # New High Score, work out position to insert into table
+            idx = len(self.high_scores) - 1
+            while idx > 0 and score > self.high_scores[idx]:
+                idx -= 1
+            self.high_scores[idx] = score
+            self.edit_idx = idx
             self.edit = True
+
+            # DEBUG
+            self.high_score_names[self.edit_idx] = ['T','E','S']
         else:
             editingDone = True
 
@@ -80,25 +85,35 @@ class Scores:
     def _show_score(self):
         """ Show score with initials of high scorer """
         # Determine the number of digits
-        num = self.high_score
-        chars = len(str(self.high_score))
+        score = self.high_scores[self.edit_idx]
+        chars = len(str(score))
 
-        # Large score at end of game when not a high score
-        charSpacing = 30 * self.bigScoreSize
         # High score with initials as a prefix
-        chars += 4 # Score digits plus 3 initials and a space
+        charSpacing = 30 * self.bigScoreSize
+        chars += self.name_length + 1 # Score digits plus name chars and a space
         xPos = (self.MAX_X + 1 + chars * charSpacing - charSpacing) // 2
 
         for i in range(chars):
-            if i < chars - 4:
-                digit = num % 10
+            idx = chars - i
+            if idx > self.name_length + 1:
+                # Render score digit (glyph index will equal value of digit)
+                glyph_idx = score % 10
+                score //= 10
+            elif idx <= self.name_length:
+                # Render a letter from the name being edited
+                char = self.high_score_names[self.edit_idx][idx-1]
+                glyph_idx = ord(char) - 55
+                if glyph_idx < 0:
+                    # Special case for -
+                    glyph_idx = len(self.all_glyphs_list) - 1
             else:
-                digit = 10
+                # Skip for space
+                glyph_idx = -1
 
-            obj = self.all_glyphs_list[digit]
-            obj.x = xPos
-            self._draw_glyph(obj, False, eraseLast=False)
-            num //= 10
+            if glyph_idx > 0:
+                obj = self.all_glyphs_list[glyph_idx]
+                obj.x = xPos
+                self._draw_glyph(obj, False, eraseLast=False)
 
             xPos -= charSpacing
 
