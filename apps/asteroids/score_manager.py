@@ -3,6 +3,8 @@ from glyphs import CHAR_PRESETS
 
 class Scores:
     """ Score tracking class with high score management and entry UI
+        TODO: Implement delay on key actions to limit edit rate
+        TODO: Store last used name and apply on next score entry as starting name to edit
     """
 
     def __init__(self, hardware, drawGlyphCallback, score_size):
@@ -32,13 +34,15 @@ class Scores:
 
         self.name_length = 3
         self.num_names = 5
-        self.edit_idx = 0
+        self.num_glyphs = 37
+        self.highscore_edit_idx = 0
+        self.char_edit_idx = 0
         self.high_scores = []
         self.high_score_names = []
         for i in range(self.num_names):
             name = []
             for j in range(self.name_length):
-                name.append('-')
+                name.append(self.num_glyphs - 1) # '-'
             self.high_score_names.append(name)
             self.high_scores.append(0)
         self.all_glyphs_list = []            # end game score digit objects
@@ -46,7 +50,7 @@ class Scores:
         self.edit = False
 
         # Build list of glyph vectors for displaying scores
-        for i in range(0, 37):
+        for i in range(0, self.num_glyphs):
             if i < 10:
                 char = str(i)
             elif i < 36:
@@ -64,19 +68,37 @@ class Scores:
         if self.edit:
             # Already editing, render score editor
             self._show_score()
-            # End editing as edit mode not implemented yet
-            self.edit = False
+            # Check for keyboard inputs
+            if self.display.is_key_held(self.KEY_START):
+                # End editing 
+                self.edit = False
+            elif self.display.is_key_held(self.KEY_UP):
+                # Increase character index for score name position being edited
+                self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] += 1
+                if self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] >= self.num_glyphs:
+                    self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] = 0
+            elif self.display.is_key_held(self.KEY_RIGHT):
+                # Increase char being edited
+                self.char_edit_idx += 1
+                if self.char_edit_idx >= self.name_length:
+                    self.char_edit_idx = 0
+            
         elif score > self.high_scores[len(self.high_scores)-1]:
             # New High Score, work out position to insert into table
-            idx = len(self.high_scores) - 1
-            while idx > 0 and score > self.high_scores[idx]:
+            endidx = len(self.high_scores) - 1
+            idx = endidx
+            while idx >= 0 and score > self.high_scores[idx]:
                 idx -= 1
+            idx += 1
+            # Move all the high scores and names below this position down one
+            for i in range(endidx - idx):
+                p = endidx - i
+                self.high_scores[p] = self.high_scores[p - 1]
+                self.high_score_names[p] = self.high_score_names[p - 1].copy()
+            # Set new high score
             self.high_scores[idx] = score
-            self.edit_idx = idx
+            self.highscore_edit_idx = idx
             self.edit = True
-
-            # DEBUG
-            self.high_score_names[self.edit_idx] = ['T','E','S']
         else:
             editingDone = True
 
@@ -85,7 +107,7 @@ class Scores:
     def _show_score(self):
         """ Show score with initials of high scorer """
         # Determine the number of digits
-        score = self.high_scores[self.edit_idx]
+        score = self.high_scores[self.highscore_edit_idx]
         chars = len(str(score))
 
         # High score with initials as a prefix
@@ -93,16 +115,16 @@ class Scores:
         chars += self.name_length + 1 # Score digits plus name chars and a space
         xPos = (self.MAX_X + 1 + chars * charSpacing - charSpacing) // 2
 
+        # Render glyphs from right to left to enable score digits to be taken from smallest to largest
         for i in range(chars):
-            idx = chars - i
-            if idx > self.name_length + 1:
+            idx = chars - 1 - i
+            if idx > self.name_length:
                 # Render score digit (glyph index will equal value of digit)
                 glyph_idx = score % 10
                 score //= 10
-            elif idx <= self.name_length:
+            elif idx < self.name_length:
                 # Render a letter from the name being edited
-                char = self.high_score_names[self.edit_idx][idx-1]
-                glyph_idx = ord(char) - 55
+                glyph_idx = self.high_score_names[self.highscore_edit_idx][idx]
                 if glyph_idx < 0:
                     # Special case for -
                     glyph_idx = len(self.all_glyphs_list) - 1
@@ -110,9 +132,17 @@ class Scores:
                 # Skip for space
                 glyph_idx = -1
 
-            if glyph_idx > 0:
+            if glyph_idx >= 0:
                 obj = self.all_glyphs_list[glyph_idx]
                 obj.x = xPos
+                if idx == self.char_edit_idx:
+                    obj.colour = self.display.green
+                    # Wipe area of digit being edited before it is redrawn
+                    self.display.fill_rect((obj.x-charSpacing//2)//self.SCALE, (obj.y-charSpacing//1.4)//self.SCALE, charSpacing//self.SCALE, charSpacing//(0.7*self.SCALE), obj.back_colour)
+                else:
+                    obj.colour = self.display.white
+                # eraseLast won't work here as glyph is not the same value on each iteration so we can't 
+                # draw over itself in the old position to erase. Instead we need to blank the area of the digit
                 self._draw_glyph(obj, False, eraseLast=False)
 
             xPos -= charSpacing
