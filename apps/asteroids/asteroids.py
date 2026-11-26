@@ -178,7 +178,7 @@ class AsteroidsGame:
         self.game_mode = GAME_MODE.TITLE
         self.title_frame = 0
         self.big_score_frame = 0
-        self.score_edit = False
+        self.was_high_score = False
         self.score = 0
         self.addingRocks = True
 
@@ -353,6 +353,7 @@ class AsteroidsGame:
         elif self.big_score_frame > 0:
             # Show big score for 50 frames after Game Over before returning to title screen
             self.big_score_frame += 1
+            self.was_high_score = False # Reset was high score flag to allow new games to start again
             self._animate_star_zoom(self.title_pos_y + self.max_title_size * 60)
             if self.big_score_frame > 50:
                 self.title_frame = -1 # So it gets incremented to zero by next frame update
@@ -364,16 +365,19 @@ class AsteroidsGame:
         else:
             if self.scoreTracker.highScoreEntry(self.score):
                 # Score editing is finished
-                if self.score_edit == False:
+                if self.was_high_score == False:
                     # Just show score as was not a high score
                     self._show_score(2)
+                self.was_high_score = True
                 self.big_score_frame += 1
             else:
                 # Still in high score edit, so set flag to avoid showing normal score
-                self.score_edit = True
+                # This flag also prevents KEY_START launching a new game until it is reset 
+                # after score editing is finished
+                self.was_high_score = True
 
         self.title_frame += 1
-        if self.display.is_key_held(self.KEY_START):
+        if self.display.is_key_held(self.KEY_START) and not self.was_high_score:
             # Set mode to PLAY and reset game
             self.game_mode = GAME_MODE.PLAY
             self._reset_game()
@@ -441,7 +445,7 @@ class AsteroidsGame:
             i.size = 0
         self.title_frame = 0
         self.big_score_frame = 0
-        self.score_edit = False
+        self.was_high_score = False
         self.game_mode = GAME_MODE.GAME_OVER
 
     def _reset_game(self):
