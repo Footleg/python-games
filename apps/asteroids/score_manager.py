@@ -48,6 +48,8 @@ class Scores:
         self.all_glyphs_list = []            # end game score digit objects
         self.high_scorer_list = []           # Initials of highest score holder
         self.edit = False
+        self.last_edit_tick = self.display.ticks_us()
+        self.keys_up_since_tick = self.display.ticks_us()
 
         # Build list of glyph vectors for displaying scores
         for i in range(0, self.num_glyphs):
@@ -68,20 +70,52 @@ class Scores:
         if self.edit:
             # Already editing, render score editor
             self._show_score()
+            didEdit = False
+            ticksSinceEdit = self.display.ticks_diff(self.display.ticks_us(), self.last_edit_tick)
             # Check for keyboard inputs
             if self.display.is_key_held(self.KEY_START):
                 # End editing 
                 self.edit = False
-            elif self.display.is_key_held(self.KEY_UP):
-                # Increase character index for score name position being edited
-                self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] += 1
-                if self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] >= self.num_glyphs:
-                    self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] = 0
-            elif self.display.is_key_held(self.KEY_RIGHT):
-                # Increase char being edited
-                self.char_edit_idx += 1
-                if self.char_edit_idx >= self.name_length:
-                    self.char_edit_idx = 0
+            # Check if any edit key is held down
+            elif self.display.is_key_held(self.KEY_UP) or self.display.is_key_held(self.KEY_DOWN) \
+            or self.display.is_key_held(self.KEY_LEFT) or self.display.is_key_held(self.KEY_RIGHT):
+                if self.display.ticks_diff(self.display.ticks_us(), self.keys_up_since_tick) < 1_000_000:
+                    key_delay = 200_000
+                else:
+                    key_delay = 50_000
+                
+                if self.display.is_key_held(self.KEY_UP) and ticksSinceEdit > key_delay:
+                    # Increase character index for score name position being edited
+                    self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] += 1
+                    if self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] >= self.num_glyphs:
+                        self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] = 0
+                    didEdit = True
+                    print(f"ticksSinceEdit: {ticksSinceEdit}, key_delay: {key_delay}")
+                elif self.display.is_key_held(self.KEY_DOWN) and ticksSinceEdit > key_delay:
+                    # Increase character index for score name position being edited
+                    self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] -= 1
+                    if self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] < 0:
+                        self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] = self.num_glyphs - 1
+                    didEdit = True
+                elif self.display.is_key_held(self.KEY_RIGHT) and ticksSinceEdit > key_delay:
+                    # Move editing position one character to the right
+                    self.char_edit_idx += 1
+                    if self.char_edit_idx >= self.name_length:
+                        self.char_edit_idx = 0
+                    didEdit = True
+                elif self.display.is_key_held(self.KEY_LEFT) and ticksSinceEdit > key_delay:
+                    #  Move editing position one character to the left
+                    self.char_edit_idx -= 1
+                    if self.char_edit_idx < 0:
+                        self.char_edit_idx = self.name_length - 1
+                    didEdit = True
+            else:
+                # No edit keys held, so set last edit tick to allow another key press immediately
+                self.last_edit_tick = self.display.ticks_us() - 200_000
+                self.keys_up_since_tick = self.display.ticks_us()
+
+            if didEdit:
+                self.last_edit_tick = self.display.ticks_us()
             
         elif score > self.high_scores[len(self.high_scores)-1]:
             # New High Score, work out position to insert into table
