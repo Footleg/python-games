@@ -3,11 +3,11 @@ from glyphs import CHAR_PRESETS
 
 class Scores:
     """ Score tracking class with high score management and entry UI
-        TODO: Implement delay on key actions to limit edit rate
         TODO: Store last used name and apply on next score entry as starting name to edit
+        TODO: Save and load scores from json file
     """
 
-    def __init__(self, hardware, drawGlyphCallback, score_size):
+    def __init__(self, hardware, drawGlyphCallback, score_size, debug=False):
         # Create hardware instances
         self.display = hardware
         self.timer = hardware.create_timer()
@@ -31,6 +31,8 @@ class Scores:
         self.KEY_UP = hardware.KEY_UP 
         self.KEY_DOWN = hardware.KEY_DOWN
         self.KEY_START = hardware.KEY_START
+
+        self.debug = debug
 
         self.name_length = 3
         self.num_names = 5
@@ -61,6 +63,9 @@ class Scores:
             else:
                 char = '-'
             self.all_glyphs_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS[char], 0, 0, self.MAX_Y * 7 // 10, self.bigScoreSize, self.display.white, self.display.black))
+
+        # Load scores if any
+        self.load_high_scores()
 
     def allGlyphs(self):
         return self.all_glyphs_list
@@ -116,6 +121,7 @@ class Scores:
                 self.keys_up_since_tick = self.display.ticks_us()
                 if self.commitScore:
                     editingDone = True
+                    self.save_high_scores(  )
                     self.edit = False
 
             if didEdit:
@@ -198,3 +204,45 @@ class Scores:
             self._show_score(i,y)
             y += ySpacing
 
+    def _parse_high_score_entries(self, entries):
+        """Validate and apply a list of {score, name} entry dicts."""
+        if len(entries) != self.num_names:
+            return False
+        scores = []
+        names = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                return False
+            score = entry.get("score")
+            name = entry.get("name")
+            if not isinstance(name, list) or len(name) != self.name_length or score is None:
+                return False
+            scores.append(int(score))
+            names.append([int(char) for char in name])
+        self.high_scores = scores
+        self.high_score_names = names
+        return True
+
+    def load_high_scores(self, filename="highscores.json"):
+        """ Load high scores from a JSON file. """
+        data = self.display.load_data(filename)
+        entries = data.get("entries")
+        if entries is not None:
+            if self._parse_high_score_entries(entries) == False and self.debug:
+                print("Failed to parse high scores data loaded from file.")
+
+    def save_high_scores(self, filename="highscores.json"):
+        """Save the current high scores to a JSON file.
+
+        The file contains a JSON object with:
+        - "entries": A list of objects, each with "score" (int) and "name"
+          (list of glyph indices), e.g. [{"score": 1000, "name": [0, 1, 2]}, ...]
+        """
+        data = {
+            "entries": [
+                {"score": score, "name": name}
+                for score, name in zip(self.high_scores, self.high_score_names)
+            ]
+        }
+
+        self.display.save_data(data, filename)
