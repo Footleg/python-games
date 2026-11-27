@@ -25,6 +25,7 @@ import pygame
 import pygame.freetype
 from time import sleep, time
 import threading
+import json
 
 class Hardware_Wrapper:
     # Methods to wrap timing functions to implement equivalent to MicroPython utime methods
@@ -150,6 +151,26 @@ class Hardware_Wrapper:
 
     def create_timer(self):
         return TIMER()
+
+    def load_data(self,filename):
+        try:
+            with open(filename, "r") as f:
+                data = json.load(f)
+
+            if isinstance(data, dict):
+                return data
+
+        except (OSError, ValueError, TypeError) as e:
+            # File not found or invalid JSON
+            print(f"Failed to load data from file: {e}")
+
+    def save_data(self, data, filename):
+        """Save the data to a JSON file. """
+        try:
+            with open(filename, "w") as f:
+                json.dump(data, f)
+        except (OSError, ValueError, TypeError) as e:
+            print(f"Failed to save data to file: {e}")
 
 class TIMER:
     # Define timer modes as constants
