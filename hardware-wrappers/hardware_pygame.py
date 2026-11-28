@@ -168,7 +168,7 @@ class Hardware_Wrapper:
         """Save the data to a JSON file. """
         try:
             with open(filename, "w") as f:
-                json.dump(data, f)
+                json.dump(data, f, indent=2)
         except (OSError, ValueError, TypeError) as e:
             print(f"Failed to save data to file: {e}")
 

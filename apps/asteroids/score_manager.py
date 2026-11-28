@@ -4,10 +4,13 @@ from glyphs import CHAR_PRESETS
 class Scores:
     """ Score tracking class with high score management and entry UI
         TODO: Store last used name and apply on next score entry as starting name to edit
-        TODO: Save and load scores from json file
+        TODO: Set number of high scores in table based on screen height, and name length base on screen width
+        TODO: Allow blank space in names charset
+        TODO: Allow loading shorter names into game than max name size
+        TODO: Display high scores in rotation in titles screen sequence
     """
 
-    def __init__(self, hardware, drawGlyphCallback, score_size, debug=False):
+    def __init__(self, hardware, drawGlyphCallback, score_size, score_id, debug=False):
         # Create hardware instances
         self.display = hardware
         self.timer = hardware.create_timer()
@@ -33,6 +36,7 @@ class Scores:
         self.KEY_START = hardware.KEY_START
 
         self.debug = debug
+        self.score_id = str(score_id)
 
         self.name_length = 3
         self.num_names = 5
@@ -65,7 +69,7 @@ class Scores:
             self.all_glyphs_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS[char], 0, 0, self.MAX_Y * 7 // 10, self.bigScoreSize, self.display.white, self.display.black))
 
         # Load scores if any
-        self.load_high_scores()
+        self.load_high_scores(self.score_id)
 
     def allGlyphs(self):
         return self.all_glyphs_list
@@ -121,7 +125,7 @@ class Scores:
                 self.keys_up_since_tick = self.display.ticks_us()
                 if self.commitScore:
                     editingDone = True
-                    self.save_high_scores(  )
+                    self.save_high_scores(self.score_id)
                     self.edit = False
 
             if didEdit:
@@ -186,7 +190,7 @@ class Scores:
                 if idx == self.char_edit_idx:
                     obj.colour = self.display.green
                     # Wipe area of digit being edited before it is redrawn
-                    self.display.fill_rect((obj.x-charSpacing//2)//self.SCALE, (obj.y-charSpacing//1.4)//self.SCALE, charSpacing//self.SCALE, charSpacing//(0.7*self.SCALE), obj.back_colour)
+                    self.display.fill_rect((obj.x-charSpacing//2)//self.SCALE, (obj.y-charSpacing*5//7)//self.SCALE, charSpacing//self.SCALE, charSpacing*10//(7*self.SCALE), obj.back_colour)
                 else:
                     obj.colour = self.display.white
                 # eraseLast won't work here as glyph is not the same value on each iteration so we can't 
@@ -223,26 +227,30 @@ class Scores:
         self.high_score_names = names
         return True
 
-    def load_high_scores(self, filename="highscores.json"):
-        """ Load high scores from a JSON file. """
+    def load_high_scores(self, score_id, filename="highscores.json"):
+        """Load a score set from a JSON file using its ID."""
         data = self.display.load_data(filename)
-        entries = data.get("entries")
-        if entries is not None:
-            if self._parse_high_score_entries(entries) == False and self.debug:
-                print("Failed to parse high scores data loaded from file.")
+        if data is None:
+            print("No high scores file found.")
+        else:
+            score_data = data.get(str(score_id))
+            if score_data is not None:
+                if self._parse_high_score_entries(score_data) == False and self.debug:
+                    print("Failed to parse high scores data loaded from file.")
 
-    def save_high_scores(self, filename="highscores.json"):
-        """Save the current high scores to a JSON file.
+    def save_high_scores(self, score_id, filename="highscores.json"):
+        """Save the current high scores to a JSON file under the given ID."""
+        id_str = str(score_id)
+        data = self.display.load_data(filename)
+        if data is None:
+            data = {}
+        else:
+            data = data.copy()
+            data.pop(id_str, None)
 
-        The file contains a JSON object with:
-        - "entries": A list of objects, each with "score" (int) and "name"
-          (list of glyph indices), e.g. [{"score": 1000, "name": [0, 1, 2]}, ...]
-        """
-        data = {
-            "entries": [
-                {"score": score, "name": name}
-                for score, name in zip(self.high_scores, self.high_score_names)
-            ]
-        }
-
+        data[id_str] = [
+            {"score": score, "name": name}
+            for score, name in zip(self.high_scores, self.high_score_names)
+        ]
+        
         self.display.save_data(data, filename)

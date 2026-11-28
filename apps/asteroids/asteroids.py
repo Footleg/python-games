@@ -173,6 +173,7 @@ class AsteroidsGame:
         self.ship_spin_power = 1.8  # Amount of rotational trust given to the ship per 1/25th of a second
         self.adj_spin_power = self.ship_spin_power
         self.wrap = False
+        self.high_scores_id = f"aste{'c' if hardware.circular else 'r'}{hardware.width * hardware.height//38400:02d}"
 
         # Game state
         self.game_mode = GAME_MODE.TITLE
@@ -183,7 +184,7 @@ class AsteroidsGame:
         self.addingRocks = True
 
         # Single objects
-        self.scoreTracker = Scores(hardware,self._update_object, self.bigScoreSize, self.debug)
+        self.scoreTracker = Scores(hardware, self._update_object, self.bigScoreSize, self.high_scores_id, self.debug)
         shipGlyph = Glyph([0, 140, 180, 220, 0], [15, 15, 10, 15, 15],"^")
         self.ship = Vector_Object(Obj_Types.SHIP, shipGlyph, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE, self.display.white, self.display.black)
         self.ship.coll = self.ship.size * 4 # Sets size of shield collision boundary
