@@ -7,7 +7,6 @@ class Scores:
         TODO: Set number of high scores in table based on screen height, and name length base on screen width
         TODO: Allow blank space in names charset
         TODO: Allow loading shorter names into game than max name size
-        TODO: Display high scores in rotation in titles screen sequence
     """
 
     def __init__(self, hardware, drawGlyphCallback, score_size, score_id, debug=False):
@@ -86,7 +85,6 @@ class Scores:
             if self.display.is_key_held(self.KEY_START):
                 # End editing 
                 self.commitScore = True # Flag to end edit when key is released
-                self._show_highscores()
             # Check if any edit key is held down
             elif self.display.is_key_held(self.KEY_UP) or self.display.is_key_held(self.KEY_DOWN) \
             or self.display.is_key_held(self.KEY_LEFT) or self.display.is_key_held(self.KEY_RIGHT):
@@ -159,7 +157,7 @@ class Scores:
         """ Show score with initials of high scorer """
         # Determine the number of digits
         score = self.high_scores[score_idx]
-        chars = len(str(score))
+        chars = len(str(self.high_scores[0]))
 
         # High score with initials as a prefix
         charSpacing = 30 * self.bigScoreSize
@@ -199,7 +197,7 @@ class Scores:
 
             x_pos -= charSpacing
 
-    def _show_highscores(self):
+    def show_highscores(self):
         """ Show table of high scores """
         self.char_edit_idx = self.name_length
         y = self.MAX_Y * 2 // 10

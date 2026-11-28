@@ -161,7 +161,7 @@ class AsteroidsGame:
         self.fps = 25                # Controls game animations so initialise to target fps
         
         # Game parameters affecting difficulty. Some depend on screen area
-        self.asteroid_max_size = min(7, int(((hardware.width * hardware.height)**0.25 / 5)))
+        self.asteroid_max_size = min(7, int(((hardware.width * hardware.height)**0.25 / 4.2)))
         self.initial_asteroids = max(1,int(((hardware.width * hardware.height)**0.5 / 300)))
         self.max_asteroids = int((max(2, int(sqrt(hardware.width * hardware.height) // (50 * 2**(self.asteroid_max_size-2))))) * (2**self.asteroid_max_size) * 8)
         self.max_missiles = hardware.width // 40
@@ -177,9 +177,8 @@ class AsteroidsGame:
 
         # Game state
         self.game_mode = GAME_MODE.TITLE
-        self.title_frame = 0
-        self.big_score_frame = 0
-        self.was_high_score = False
+        self.title_sequence_stage = 0
+        self.highscore_just_confirmed = False
         self.score = 0
         self.addingRocks = True
 
@@ -279,10 +278,9 @@ class AsteroidsGame:
     
     def _show_title(self, objs):
         """ Animated title screen update frame. """
-        if self.title_frame == 0:
-            if self.game_mode == GAME_MODE.GAME_OVER:
-                # Start of game over sequence
-                self.display.fill(self.display.black)
+        if self.title_sequence_stage == 0:
+            # Initialise new title sequence
+            self.display.fill(self.display.black)
             self.title_pos_x = self.MAX_X // 2
             self.title_pos_y = self.MAX_Y // 8
             self.y_inc = self.MAX_Y // 6000         # 70
@@ -290,7 +288,10 @@ class AsteroidsGame:
             self.max_title_size = self.MAX_X // 400 # 800
             self.lett_exp_idx = 0
             self.lett_exp_next = 0
-        elif self.title_frame < 20: # 20 frames after letters stop enlarging
+        elif self.title_sequence_stage < 20: # 20 frames after letters stop enlarging
+            # First stage is zooming in of the title letters, trailing red (fades from black to red)
+            # title sequence stage remains == 1 until letters reach their full size,
+            # then it starts incrementing so the letters stay in the same place for 20 cycles
             self._animate_star_zoom(self.title_pos_y + self.max_title_size * 60)
             
             # Move letters to the left of screen centre each per frame. 
@@ -315,14 +316,16 @@ class AsteroidsGame:
                 offset_x += 1
             
             if still_growing:
-                # Take off frame count as letters are still growing
-                self.title_frame -= 1
+                # Take off one as letters are still growing
+                self.title_sequence_stage -= 1
                 if self.title_fps == 0:
                     # Capture fps to calc average during title sequence
                     self._fps_tracked += self.fps
                     self._title_frm_count += 1
         elif self.lett_exp_idx < len(objs):
-            # Letters still to explode
+            # We get here when title letters have been displayed at full size for 20 cycles
+            # Now we make each of them explode in turn. We come into this code block if
+            # there are letters still to explode.
             i = objs[self.lett_exp_idx]
 
             # Need to prep letters for explode first.
@@ -335,7 +338,7 @@ class AsteroidsGame:
                 i.size = 0
                 self._update_object(i, False)
             else:
-                # Iterate explosion one frame
+                # Iterate explosion one frame until the number of explosion cycles has elapsed for this letter
                 if i.exp < 1: #WAS 10
                     self._explode()
                     i.exp += 1
@@ -351,37 +354,53 @@ class AsteroidsGame:
                     # Set next letter to explode index after all the checks above.
                     self.lett_exp_idx = self.lett_exp_next
 
-        elif self.big_score_frame > 0:
-            # Show big score for 50 frames after Game Over before returning to title screen
-            self.big_score_frame += 1
-            self.was_high_score = False # Reset was high score flag to allow new games to start again
+            # Take off one as letters are still exploding
+            self.title_sequence_stage -= 1
+
+        elif self.game_mode == GAME_MODE.GAME_OVER and self.title_sequence_stage > 20:
+            # Show big score for 200 cycles after Game Over before returning to title screen
             self._animate_star_zoom(self.title_pos_y + self.max_title_size * 60)
-            if self.big_score_frame > 50:
-                self.title_frame = -1 # So it gets incremented to zero by next frame update
-                self.big_score_frame = 0 # So title sequence does not re-enter this block
+            if self.title_sequence_stage > 220:
+                self.title_sequence_stage = -1 # So it gets incremented to zero by next frame update
                 self.game_mode = GAME_MODE.TITLE
         elif self.game_mode == GAME_MODE.TITLE:
             # Idling on title screen, show star zoom animation
             self._animate_star_zoom(self.title_pos_y + self.max_title_size * 60)
+            if self.title_sequence_stage > 400:
+                # Title has been showing high scores long enough, restart it
+                self.title_sequence_stage = -1 # So it gets incremented to zero by next frame update
+            elif self.title_sequence_stage > 125:
+                # Title has been idling for around 100 frames, show the high scores
+                self.scoreTracker.show_highscores()
         else:
+            # We get here when game mode is GAME_OVER.
+            # We keep looping to here until high score name editing is done (or if not a high score just once to show the score)
             if self.scoreTracker.highScoreEntry(self.score):
                 # Score editing is finished
-                if self.was_high_score == False:
+                if self.highscore_just_confirmed:
+                    # Jump straight to showing the high scores part of the title sequence
+                    self.game_mode = GAME_MODE.TITLE
+                    self.title_sequence_stage = 125
+                else:
                     # Just show score as was not a high score
                     self._show_score(2)
-                self.was_high_score = True
-                self.big_score_frame += 1
+                #self.highscore_just_confirmed = True
             else:
                 # Still in high score edit, so set flag to avoid showing normal score
                 # This flag also prevents KEY_START launching a new game until it is reset 
                 # after score editing is finished
-                self.was_high_score = True
+                self.highscore_just_confirmed = True
+                # Take off one as we are in edit loop until use commits their name
+                self.title_sequence_stage -= 1
 
-        self.title_frame += 1
-        if self.display.is_key_held(self.KEY_START) and not self.was_high_score:
-            # Set mode to PLAY and reset game
-            self.game_mode = GAME_MODE.PLAY
-            self._reset_game()
+        self.title_sequence_stage += 1
+        if self.display.is_key_held(self.KEY_START):
+            if not self.highscore_just_confirmed:
+                # Set mode to PLAY and reset game
+                self.game_mode = GAME_MODE.PLAY
+                self._reset_game()
+        else:
+            self.highscore_just_confirmed = False # Reset flag to allow new games to start again
 
     def _init_score_glyphs(self):
         """Initialize score display objects."""
@@ -419,6 +438,7 @@ class AsteroidsGame:
                 self._update_object(self.score_list[digit], False, eraseLast=False)
             else:
                 self.scoreTracker.all_glyphs_list[digit].x = xPos
+                self.scoreTracker.all_glyphs_list[digit].y = self.MAX_Y * 7 // 10
                 self._update_object(self.scoreTracker.all_glyphs_list[digit], False, eraseLast=False)
             num //= 10
             xPos -= charSpacing
@@ -444,9 +464,8 @@ class AsteroidsGame:
         self.over_list[1].colour = self.display.white # Reset A to white as it was used as lives marker
         for i in self.over_list:
             i.size = 0
-        self.title_frame = 0
-        self.big_score_frame = 0
-        self.was_high_score = False
+        self.title_sequence_stage = 0
+        self.highscore_just_confirmed = False
         self.game_mode = GAME_MODE.GAME_OVER
 
     def _reset_game(self):
