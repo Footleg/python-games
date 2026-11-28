@@ -4,9 +4,6 @@ from glyphs import CHAR_PRESETS
 class Scores:
     """ Score tracking class with high score management and entry UI
         TODO: Store last used name and apply on next score entry as starting name to edit
-        TODO: Set number of high scores in table based on screen height, and name length base on screen width
-        TODO: Allow blank space in names charset
-        TODO: Allow loading shorter names into game than max name size
     """
 
     def __init__(self, hardware, drawGlyphCallback, score_size, score_id, debug=False):
@@ -37,9 +34,24 @@ class Scores:
         self.debug = debug
         self.score_id = str(score_id)
 
-        self.name_length = 3
-        self.num_names = 5
-        self.num_glyphs = 37
+        # Set name length and number of high scores to display based on screen size
+        if self.MAXSCREEN_X < 319:
+            self.name_length = 3
+        elif self.MAXSCREEN_X < 639:
+            self.name_length = 5
+        else:
+            self.name_length = 8
+        if self.MAXSCREEN_Y < 439:
+            self.num_names = 5
+        elif self.MAXSCREEN_Y < 599:
+            self.num_names = 8
+        elif self.MAXSCREEN_Y < 799:
+            self.num_names = 10
+        elif self.MAXSCREEN_Y < 999:
+            self.num_names = 12
+        else:
+            self.num_names = 16
+        self.num_glyphs = len(CHAR_PRESETS)
         self.highscore_edit_idx = 0
         self.char_edit_idx = 0
         self.high_scores = []
@@ -47,7 +59,7 @@ class Scores:
         for i in range(self.num_names):
             name = []
             for j in range(self.name_length):
-                name.append(self.num_glyphs - 1) # '-'
+                name.append(self.num_glyphs - 2) # '-' is last but one glyph
             self.high_score_names.append(name)
             self.high_scores.append(0)
         self.all_glyphs_list = []            # end game score digit objects
@@ -63,6 +75,8 @@ class Scores:
                 char = str(i)
             elif i < 36:
                 char = chr(55+i)
+            elif i == 37:
+                char = ' '
             else:
                 char = '-'
             self.all_glyphs_list.append(Vector_Object(Obj_Types.NUMBER, CHAR_PRESETS[char], 0, 0, self.MAX_Y * 7 // 10, self.bigScoreSize, self.display.white, self.display.black))
@@ -174,8 +188,8 @@ class Scores:
             elif idx < self.name_length:
                 # Render a letter from the name being edited
                 glyph_idx = self.high_score_names[score_idx][idx]
-                if glyph_idx < 0:
-                    # Special case for -
+                if glyph_idx < 0 or glyph_idx > len(self.all_glyphs_list)-1:
+                    # Catch case score uses glyph does not exist
                     glyph_idx = len(self.all_glyphs_list) - 1
             else:
                 # Skip for space
@@ -187,13 +201,16 @@ class Scores:
                 obj.y = y_pos
                 if idx == self.char_edit_idx:
                     obj.colour = self.display.green
-                    # Wipe area of digit being edited before it is redrawn
-                    self.display.fill_rect((obj.x-charSpacing//2)//self.SCALE, (obj.y-charSpacing*5//7)//self.SCALE, charSpacing//self.SCALE, charSpacing*10//(7*self.SCALE), obj.back_colour)
                 else:
                     obj.colour = self.display.white
+                if self.edit and (idx == self.char_edit_idx or glyph_idx == len(self.all_glyphs_list) - 1):
+                    # Wipe area of digit being edited before it is redrawn, and all spaces when editing
+                    self.display.fill_rect((obj.x-charSpacing//2)//self.SCALE, (obj.y-charSpacing*5//7)//self.SCALE, charSpacing//self.SCALE, charSpacing*10//(7*self.SCALE), obj.back_colour)
                 # eraseLast won't work here as glyph is not the same value on each iteration so we can't 
-                # draw over itself in the old position to erase. Instead we need to blank the area of the digit
-                self._draw_glyph(obj, False, eraseLast=False)
+                # draw over itself in the old position to erase. Instead we need to blank the area of the digit if we want a clean background behind it
+                # Also we don't draw the space character glyph unless it is being edited
+                if glyph_idx+1 < len(CHAR_PRESETS) or idx == self.char_edit_idx:
+                    self._draw_glyph(obj, False, eraseLast=False)
 
             x_pos -= charSpacing
 
@@ -208,19 +225,31 @@ class Scores:
 
     def _parse_high_score_entries(self, entries):
         """Validate and apply a list of {score, name} entry dicts."""
-        if len(entries) != self.num_names:
-            return False
         scores = []
         names = []
+        idx = 0
         for entry in entries:
             if not isinstance(entry, dict):
                 return False
             score = entry.get("score")
             name = entry.get("name")
-            if not isinstance(name, list) or len(name) != self.name_length or score is None:
+            if not isinstance(name, list) or score is None:
                 return False
-            scores.append(int(score))
-            names.append([int(char) for char in name])
+            while len(name) > self.name_length:
+                name.pop()
+            while len(name) < self.name_length:
+                name.append(self.num_glyphs - 1) # ' ' is last glyph
+           
+            if idx < self.num_names:
+                scores.append(int(score))
+                names.append([int(char) for char in name])
+            idx += 1
+
+        # In case loaded scored from file did not contain as many as game is expecting, add blanks
+        while len(scores) < self.num_names:
+            scores.append(0)
+            names.append(self.high_score_names[len(names)])
+
         self.high_scores = scores
         self.high_score_names = names
         return True
