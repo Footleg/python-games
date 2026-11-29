@@ -34,6 +34,8 @@ class Scores:
         self.KEY_UP = hardware.KEY_UP 
         self.KEY_DOWN = hardware.KEY_DOWN
         self.KEY_START = hardware.KEY_START
+        self.KEY_FIRE = hardware.KEY_FIRE
+        self.KEY_RUN = hardware.KEY_RUN
 
         self.debug = debug
         self.score_id = str(score_id)
@@ -111,7 +113,8 @@ class Scores:
                 self.commitScore = True # Flag to end edit when key is released
             # Check if any edit key is held down
             elif self.display.is_key_held(self.KEY_UP) or self.display.is_key_held(self.KEY_DOWN) \
-            or self.display.is_key_held(self.KEY_LEFT) or self.display.is_key_held(self.KEY_RIGHT):
+            or self.display.is_key_held(self.KEY_LEFT) or self.display.is_key_held(self.KEY_RIGHT) \
+            or self.display.is_key_held(self.KEY_FIRE) or self.display.is_key_held(self.KEY_RUN):
                 if self.display.ticks_diff(self.display.ticks_us(), self.keys_up_since_tick) < 1_000_000:
                     key_delay = 200_000
                 else:
@@ -129,13 +132,13 @@ class Scores:
                     if self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] < 0:
                         self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] = self.num_glyphs - 1
                     didEdit = True
-                elif self.display.is_key_held(self.KEY_RIGHT) and ticksSinceEdit > key_delay:
+                elif (self.display.is_key_held(self.KEY_RIGHT) or self.display.is_key_held(self.KEY_RUN)) and ticksSinceEdit > key_delay:
                     # Move editing position one character to the right
                     self.char_edit_idx += 1
                     if self.char_edit_idx >= self.name_length:
                         self.char_edit_idx = 0
                     didEdit = True
-                elif self.display.is_key_held(self.KEY_LEFT) and ticksSinceEdit > key_delay:
+                elif (self.display.is_key_held(self.KEY_LEFT) or self.display.is_key_held(self.KEY_FIRE)) and ticksSinceEdit > key_delay:
                     #  Move editing position one character to the left
                     self.char_edit_idx -= 1
                     if self.char_edit_idx < 0:
