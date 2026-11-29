@@ -33,7 +33,7 @@ badge.mode(HIRES)
 badge.default_clear = None
 
 # Set the font used for text on screen
-screen.font = pixel_font.load("/system/assets/fonts/bacteria.ppf")
+screen.font = font.bacteria
 
 # Called once to initialise your app.
 def init():
