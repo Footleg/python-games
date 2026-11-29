@@ -1,5 +1,10 @@
-from vector_objs import Vector_Object, Obj_Types
-from glyphs import CHAR_PRESETS
+try:
+    from vector_objs import Vector_Object, Obj_Types
+    from glyphs import CHAR_PRESETS
+except ImportError:
+    # Some environments (i.e. Pimoroni Presto app launcher) require the path to include libs as a parent folder
+    from libs.vector_objs import Vector_Object, Obj_Types # type: ignore[import-not-found]
+    from libs.glyphs import CHAR_PRESETS # type: ignore[import-not-found]
 
 class Scores:
     """ Score tracking class with high score management and entry UI

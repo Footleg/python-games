@@ -66,7 +66,8 @@
     DONE: Transfer rotation to ship on collision with asteroids.
     DONE: Rewrite Vector Glyphs implementation to use dictionary of glyph objects
     TODO: Replace all text use with vector glyphs
-    TODO: If you manage to shoot all the rocks, no new rocks spawn (BUG).
+    TODO: Ship can start game with rotational momentum from previous game.
+    TODO: If you manage to shoot all the rocks, no new rocks spawn (BUG but can't reproduce now).
     TODO: On Tildagon where screen is cleared each frame, the shot yourself message does not persist.
     TODO: Missiles live after the game restarts if on screen from last game.
     TODO: Add high scores saving.
@@ -88,9 +89,16 @@
 from math import sin,cos,radians,sqrt,floor
 from random import randint
 import array
-from score_manager import Scores
-from vector_objs import Vector_Object, Obj_Types
-from glyphs import CHAR_PRESETS, Glyph
+
+try:
+    from score_manager import Scores
+    from vector_objs import Vector_Object, Obj_Types
+    from glyphs import CHAR_PRESETS, Glyph
+except ImportError:
+    # Some environments (i.e. Pimoroni Presto app launcher) require the path to include libs as a parent folder
+    from libs.score_manager import Scores # type: ignore[import-not-found]
+    from libs.vector_objs import Vector_Object, Obj_Types # type: ignore[import-not-found]
+    from libs.glyphs import CHAR_PRESETS, Glyph # type: ignore[import-not-found]
 
 class Point():
     def __init__(self):
@@ -437,9 +445,9 @@ class AsteroidsGame:
                                         self.display.red if self.debug else self.backcolour)
                 self._update_object(self.score_list[digit], False, eraseLast=False)
             else:
-                self.scoreTracker.all_glyphs_list[digit].x = xPos
-                self.scoreTracker.all_glyphs_list[digit].y = self.MAX_Y * 7 // 10
-                self._update_object(self.scoreTracker.all_glyphs_list[digit], False, eraseLast=False)
+                self.scoreTracker.all_glyphs_dict[chr(digit+48)].x = xPos
+                self.scoreTracker.all_glyphs_dict[chr(digit+48)].y = self.MAX_Y * 7 // 10
+                self._update_object(self.scoreTracker.all_glyphs_dict[chr(digit+48)], False, eraseLast=False)
             num //= 10
             xPos -= charSpacing
    
