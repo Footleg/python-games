@@ -10,7 +10,7 @@ class Scores:
     """ Score tracking class with high score management and entry UI
     """
 
-    def __init__(self, hardware, drawGlyphCallback, score_size, score_id, debug=False):
+    def __init__(self, hardware, drawGlyphCallback, score_size, score_id, scoresfile):
         # Create hardware instances
         self.display = hardware
         self.timer = hardware.create_timer()
@@ -24,6 +24,7 @@ class Scores:
         self.SCREEN_RADIUS = self.MAX_X // 2
         self.SCREEN_RADIUS_SQRD = self.SCREEN_RADIUS**2
         self.scoreTextSize = score_size
+        self.scoresfile = scoresfile
 
         # Store drawing callback
         self._draw_glyph = drawGlyphCallback
@@ -37,7 +38,6 @@ class Scores:
         self.KEY_FIRE = hardware.KEY_FIRE
         self.KEY_RUN = hardware.KEY_RUN
 
-        self.debug = debug
         self.score_id = str(score_id)
         self.edit = False
         self.commitScore = False
@@ -278,21 +278,21 @@ class Scores:
         self.high_score_names = names
         return True
 
-    def load_high_scores(self, score_id, filename="highscores.json"):
+    def load_high_scores(self, score_id):
         """Load a score set from a JSON file using its ID."""
-        data = self.display.load_data(filename)
+        data = self.display.load_data(self.scoresfile, score_id)
         if data is None:
             print("No high scores file found.")
         else:
             score_data = data.get(str(score_id))
             if score_data is not None:
-                if self._parse_high_score_entries(score_data) == False and self.debug:
+                if self._parse_high_score_entries(score_data) == False:
                     print("Failed to parse high scores data loaded from file.")
 
-    def save_high_scores(self, score_id, filename="highscores.json"):
+    def save_high_scores(self, score_id):
         """Save the current high scores to a JSON file under the given ID."""
         id_str = str(score_id)
-        data = self.display.load_data(filename)
+        data = self.display.load_data(self.scoresfile, score_id)
         if data is None:
             data = {}
         else:
@@ -313,4 +313,4 @@ class Scores:
             for score, name in zip(self.high_scores, scorer_names)
         ]
         
-        self.display.save_data(data, filename)
+        self.display.save_data(data, self.scoresfile, score_id)

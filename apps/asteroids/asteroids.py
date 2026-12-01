@@ -65,6 +65,7 @@
     DONE: Add rotational momentum to ship.
     DONE: Transfer rotation to ship on collision with asteroids.
     DONE: Rewrite Vector Glyphs implementation to use dictionary of glyph objects
+    TODO: Titles very slow on Presto. Speed up on slower boards and get to high score entry faster.
     TODO: Replace all text use with vector glyphs
     TODO: Ship can start game with rotational momentum from previous game.
     TODO: If you manage to shoot all the rocks, no new rocks spawn (BUG but can't reproduce now).
@@ -191,7 +192,7 @@ class AsteroidsGame:
         self.addingRocks = True
 
         # Single objects
-        self.scoreTracker = Scores(hardware, self._update_object, self.bigScoreSize, self.high_scores_id, self.debug)
+        self.scoreTracker = Scores(hardware, self._update_object, self.bigScoreSize, self.high_scores_id, "asteroids_scores")
         shipGlyph = Glyph([0, 140, 180, 220, 0], [15, 15, 10, 15, 15],"^")
         self.ship = Vector_Object(Obj_Types.SHIP, shipGlyph, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE, self.display.white, self.display.black)
         self.ship.coll = self.ship.size * 4 # Sets size of shield collision boundary

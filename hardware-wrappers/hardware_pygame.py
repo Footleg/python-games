@@ -152,9 +152,10 @@ class Hardware_Wrapper:
     def create_timer(self):
         return TIMER()
 
-    def load_data(self,filename):
+    def load_data(self,filename,id=""):
+        # id is not needed here, but some other hardware wrappers require it
         try:
-            with open(filename, "r") as f:
+            with open(f"{filename}.json", "r") as f:
                 data = json.load(f)
 
             if isinstance(data, dict):
@@ -164,10 +165,10 @@ class Hardware_Wrapper:
             # File not found or invalid JSON
             print(f"Failed to load data from file: {e}")
 
-    def save_data(self, data, filename):
-        """Save the data to a JSON file. """
+    def save_data(self, data, filename,id=""):
+        # id is not needed here, but some other hardware wrappers require it
         try:
-            with open(filename, "w") as f:
+            with open(f"{filename}.json", "w") as f:
                 json.dump(data, f, indent=2)
         except (OSError, ValueError, TypeError) as e:
             print(f"Failed to save data to file: {e}")

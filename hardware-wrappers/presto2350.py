@@ -15,6 +15,8 @@
 # individual apps in this repo are licensed under GNU GENERAL PUBLIC LICENSE v3
 '''
 
+import ujson as json
+
 from machine import Timer, reset, I2C
 from time import sleep_ms, sleep_us, ticks_diff, ticks_us, sleep
 from presto import Presto
@@ -154,3 +156,24 @@ class Hardware_Wrapper:
 
     def reset(self):
         reset()
+
+    def load_data(self,filename,id=""):
+        # id is not needed here, but some other hardware wrappers require it
+        try:
+            with open(f"{filename}.json", "r") as f:
+                data = json.load(f)
+
+            if isinstance(data, dict):
+                return data
+
+        except (OSError, ValueError, TypeError) as e:
+            # File not found or invalid JSON
+            print(f"Failed to load data from file: {e}")
+
+    def save_data(self,data,filename,id=""):
+        # id is not needed here, but some other hardware wrappers require it
+        try:
+            with open(f"{filename}.json", "w") as f:
+                json.dump(data, f)
+        except (OSError, ValueError, TypeError) as e:
+            print(f"Failed to save data to file: {e}")
