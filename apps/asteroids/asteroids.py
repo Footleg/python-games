@@ -3,9 +3,9 @@
 # 
 # Based on code published under a GPL-3.0 license at https://github.com/samneggs/pi-pico in 2021.
 #
-# Footleg has refactored the original code into a reusable class where a hardware wrapper class 
-# is passed in, so it can be used with any device. The game class knows nothing about the hardware 
-# it is running on. The original code controlled the game loops so animation sequences could run 
+# I refactored the original code into a reusable class where a hardware wrapper class is passed in
+# allowing it to be used with any device. The game class knows nothing about the hardware it is 
+# running on. The original code controlled the game loops so animation sequences could run 
 # in their own loops. In this version the game clock is controlled by the application outside the 
 # game class, so all animations need to render just one frame before returning control to the host 
 # program. This requires state to be stored in the class between frames.
@@ -65,13 +65,9 @@
     DONE: Add rotational momentum to ship.
     DONE: Transfer rotation to ship on collision with asteroids.
     DONE: Rewrite Vector Glyphs implementation to use dictionary of glyph objects
+    DONE: Add high scores saving.
     TODO: Titles very slow on Presto. Speed up on slower boards and get to high score entry faster.
     TODO: Replace all text use with vector glyphs
-    TODO: Ship can start game with rotational momentum from previous game.
-    TODO: If you manage to shoot all the rocks, no new rocks spawn (BUG but can't reproduce now).
-    TODO: On Tildagon where screen is cleared each frame, the shot yourself message does not persist.
-    TODO: Missiles live after the game restarts if on screen from last game.
-    TODO: Add high scores saving.
     TODO: Add flying saucer which shoots towards ship position. These bullets should also hit rocks, but 
           not increment the score. This will force player to move.
     TODO: Shooting flyling saucer should increment lives.
@@ -82,10 +78,14 @@
     TODO: Add special weapons. Massive promity pulse and cluster bombs.
 
     BUGS:
-    TODO: Ship is a bit too large on 240 x 240
-    TODO: 4 glpyh is too wide and extends outside score rectangle
-    TODO: Restore initial lives to 3
-    TODO: Restore title letter explosion frames to > 1
+    BUG: Ship can start game with rotational momentum from previous game.
+    BUG: On Tildagon where screen is cleared each frame, the shot yourself message does not persist.
+    BUG: Missiles live after the game restarts if on screen from last game.
+    BUG: If you manage to shoot all the rocks, no new rocks spawn (but can't reproduce now).
+    BUG: Ship is a bit too large on 240 x 240
+    BUG: 4 glpyh is too wide and extends outside score rectangle
+    BUG: Restore initial lives to 3
+    BUG: Restore title letter explosion frames to > 1
 """ 
 from math import sin,cos,radians,sqrt,floor
 from random import randint

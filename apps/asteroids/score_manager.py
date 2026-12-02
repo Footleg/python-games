@@ -1,3 +1,14 @@
+"""
+# High Score Manager for vector graphics games.
+#
+# Copyright (C) 2026 Paul Fretwell - aka 'Footleg'
+#
+# Uses a complete alphabet of glyphs to display a high scores table with players names
+# and provides an on screen name editor using direction keys so players can enter their
+# initials or name against their score.
+#
+# Released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
+"""
 try:
     from vector_objs import Vector_Object, Obj_Types
     from glyphs import CHAR_PRESETS

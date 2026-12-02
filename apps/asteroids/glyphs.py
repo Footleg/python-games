@@ -1,4 +1,13 @@
-# Glyph objects are defined in terms of radial coordinates by an array of angles and an array of distances from the centre
+"""
+# Glyph definitions to represent A-Z and 0-9 characters, plus a hyphen and space.
+#
+# Copyright (C) 2026 Paul Fretwell - aka 'Footleg'
+#
+# Glyph objects are defined in terms of radial coordinates by an array of angles 
+# and an array of distances from the centre.
+#
+# Released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
+"""
 class Glyph():
     deg: list[int]
     rad: list[int]

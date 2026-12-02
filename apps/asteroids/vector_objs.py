@@ -1,3 +1,13 @@
+"""
+# Vector object class used for vector graphics games.
+#
+# Copyright (C) 2026 Paul Fretwell - aka 'Footleg'
+#
+# Based on original code published under a GPL-3.0 license at 
+# https://github.com/samneggs/pi-pico in 2021.
+#
+# Released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
+"""
 class Obj_Types():
     SHIP = 1
     ASTEROID = 2
