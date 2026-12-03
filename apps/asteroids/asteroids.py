@@ -66,8 +66,8 @@
     DONE: Transfer rotation to ship on collision with asteroids.
     DONE: Rewrite Vector Glyphs implementation to use dictionary of glyph objects
     DONE: Add high scores saving.
+    DONE: Replace all text use with vector glyphs
     TODO: Titles very slow on Presto. Speed up on slower boards and get to high score entry faster.
-    TODO: Replace all text use with vector glyphs
     TODO: Add flying saucer which shoots towards ship position. These bullets should also hit rocks, but 
           not increment the score. This will force player to move.
     TODO: Shooting flyling saucer should increment lives.
@@ -81,9 +81,8 @@
     BUG: Ship can start game with rotational momentum from previous game.
     BUG: On Tildagon where screen is cleared each frame, the shot yourself message does not persist.
     BUG: Missiles live after the game restarts if on screen from last game.
-    BUG: If you manage to shoot all the rocks, no new rocks spawn (but can't reproduce now).
+    BUG: If you manage to shoot all the rocks, no new rocks spawn (can't reproduce now).
     BUG: Ship is a bit too large on 240 x 240
-    BUG: 4 glpyh is too wide and extends outside score rectangle
     BUG: Restore initial lives to 3
     BUG: Restore title letter explosion frames to > 1
 """ 
@@ -152,6 +151,7 @@ class AsteroidsGame:
             self.bigScoreSize = self.SCALE
         else:
             self.bigScoreSize = int(self.SCALE * 0.6)
+        self.ySpacing = 25 * self.bigScoreSize // self.SCALE
 
         # Capture key constants used by the game
         self.KEY_LEFT = hardware.KEY_LEFT 
@@ -358,7 +358,8 @@ class AsteroidsGame:
                             # Last letter to explode, so wipe big score and display start message
                             self.display.fill_rect(self.MAXSCREEN_X * 2 // 10, self.MAXSCREEN_Y * 9 // 16, 
                                                    self.MAXSCREEN_X * 6 // 10, self.MAXSCREEN_Y * 5 // 16, self.display.black)
-                            self.display.text("Press Start", self.MAXSCREEN_X // 2 - 50, self.MAXSCREEN_Y * 5 // 8, self.display.white)
+                            # self.display.text("Press Start", self.MAXSCREEN_X // 2 - 50, self.MAXSCREEN_Y * 5 // 8, self.display.white)
+                            self.scoreTracker.show_text(self.MAXSCREEN_Y * 6 // 8, "Press Start", self.display.green)
                             
                     # Set next letter to explode index after all the checks above.
                     self.lett_exp_idx = self.lett_exp_next
@@ -380,6 +381,8 @@ class AsteroidsGame:
                 self.title_sequence_stage = -1 # So it gets incremented to zero by next frame update
             elif self.title_sequence_stage > 125:
                 # Title has been idling for around 100 frames, show the high scores
+                self.display.fill_rect(self.MAXSCREEN_X * 2 // 10, self.MAXSCREEN_Y * 9 // 16, 
+                                        self.MAXSCREEN_X * 6 // 10, self.MAXSCREEN_Y * 5 // 16, self.display.black)
                 self.scoreTracker.show_highscores()
         else:
             # We get here when game mode is GAME_OVER.
@@ -570,6 +573,7 @@ class AsteroidsGame:
         self.ship.ay = 0
         self.ship.size = 3 * self.SCALE
         self._shields_up()
+        self.ship.self_destruct = False
         self.display.fill_rect(self.MAXSCREEN_X // 2 - 120, self.MAXSCREEN_Y // 2 - 2, 244, 30, self.display.black) # Clear message text
         
     
@@ -1031,7 +1035,7 @@ class AsteroidsGame:
                         # Ship missile collision
                         self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
                         self.ship.exp = 1
-                        self.display.text("Player shot themselves!", self.MAXSCREEN_X // 2 - 118, self.MAXSCREEN_Y // 2, self.display.red)
+                        self.ship.self_destruct = True
                         self.bullets[i].active = False
             else:
                 self.bullets[i].active = False
@@ -1348,7 +1352,15 @@ class AsteroidsGame:
             else:
                 self._new_ship()
         elif self.ship.exp > 0:
+            # Ship is exploding
             self.ship.exp += 1
+            if self.ship.self_destruct:
+                # self.display.text("Player shot themselves!", self.MAXSCREEN_X // 2 - 118, self.MAXSCREEN_Y // 2, self.display.red)
+                if self.MAXSCREEN_X < 799:
+                    self.scoreTracker.show_text(self.MAXSCREEN_Y // 2 - self.ySpacing, "Player shot", self.display.red)
+                    self.scoreTracker.show_text(self.MAXSCREEN_Y // 2 + self.ySpacing, "themselves", self.display.red)
+                else:
+                    self.scoreTracker.show_text(self.MAXSCREEN_Y // 2, "Player shot themselves", self.display.red)
     
     def _shields_up(self):
         self.ship.shields_on = True

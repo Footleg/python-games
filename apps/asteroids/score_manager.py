@@ -115,7 +115,7 @@ class Scores:
         editingDone = False
         if self.edit:
             # Already editing, render score editor
-            self._show_score(self.highscore_edit_idx,self.MAX_Y * 7 // 10)
+            self._draw_text_line(self.highscore_edit_idx, self.MAX_Y * 7 // 10, self.display.white)
             didEdit = False
             ticksSinceEdit = self.display.ticks_diff(self.display.ticks_us(), self.last_edit_tick)
             # Check for keyboard inputs
@@ -193,21 +193,31 @@ class Scores:
 
         return editingDone
 
-    def _show_score(self, score_idx, y_pos):
-        """ Show score with initials of high scorer """
-        # Determine the number of digits
-        score = self.high_scores[score_idx]
-        chars = len(str(self.high_scores[0]))
+    def _draw_text_line(self, score_idx, y_pos, colour,msg=""):
+        """ Show score with initials of high scorer, or text message if given """
+        # Determine the number of characters
+        if len(msg) > 0:
+            # Text message
+            chars = len(msg)
+            score = -1
+        else:
+            # High score with name
+            score = self.high_scores[score_idx]
+            chars = len(str(self.high_scores[0]))
+            chars += self.name_length + 1 # Score digits plus name chars and a space
 
-        # High score with initials as a prefix
         charSpacing = 30 * self.scoreTextSize
-        chars += self.name_length + 1 # Score digits plus name chars and a space
         x_pos = (self.MAX_X + 1 + chars * charSpacing - charSpacing) // 2
 
         # Render glyphs from right to left to enable score digits to be taken from smallest to largest
         for i in range(chars):
             idx = chars - 1 - i
-            if idx > self.name_length:
+            if score == -1:
+                glyph_idx = self.all_glyphs_list.index(msg[idx])
+                if glyph_idx < 0 or glyph_idx > len(self.all_glyphs_list)-1:
+                    # Catch case msg uses glyph does not exist
+                    glyph_idx = -1 # Use space if no glyph for character
+            elif idx > self.name_length:
                 # Render score digit (glyph index will equal value of digit)
                 char = str(score % 10)
                 glyph_idx = self.all_glyphs_list.index(char)
@@ -227,10 +237,10 @@ class Scores:
                 if obj is not None:
                     obj.x = x_pos
                     obj.y = y_pos
-                    if idx == self.char_edit_idx:
+                    if score != -1 and idx == self.char_edit_idx:
                         obj.colour = self.display.green
                     else:
-                        obj.colour = self.display.white
+                        obj.colour = colour
                     if self.edit and (idx == self.char_edit_idx or glyph_idx == len(self.all_glyphs_list) - 1):
                         # Wipe area of digit being edited before it is redrawn, and all spaces when editing
                         self.display.fill_rect((obj.x-charSpacing//2)//self.SCALE, (obj.y-charSpacing*5//7)//self.SCALE, charSpacing//self.SCALE, charSpacing*10//(7*self.SCALE), obj.back_colour)
@@ -245,11 +255,15 @@ class Scores:
     def show_highscores(self):
         """ Show table of high scores """
         self.char_edit_idx = self.name_length
-        y = self.MAX_Y * 2 // 10
-        ySpacing = 30 * self.scoreTextSize//0.7
+        y = self.MAX_Y * 3 // 20
+        ySpacing = 50 * self.scoreTextSize
         for i in range(self.num_names):
-            self._show_score(i,y)
+            self._draw_text_line(i, y, self.display.white)
             y += ySpacing
+
+    def show_text(self, yPos, msg, colour):
+        """ Draws text using glyphs at the y position given """
+        self._draw_text_line(0, yPos*self.SCALE, colour, msg.upper())
 
     def _parse_high_score_entries(self, entries):
         """Validate and apply a list of {score, name} entry dicts."""

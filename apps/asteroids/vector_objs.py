@@ -43,7 +43,7 @@ class Vector_Object():
         # Additional properties only for ships
         if object_type == 1:
             self.lives = 0
-            self.active_exhaust = 0
+            self.self_destruct = 0
             self.spin_thrust = 0.0
             self.shields_on = False             # ship can take damage
 
