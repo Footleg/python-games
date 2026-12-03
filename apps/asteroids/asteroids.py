@@ -150,7 +150,7 @@ class AsteroidsGame:
         if self.MAXSCREEN_X > 400:
             self.bigScoreSize = self.SCALE
         else:
-            self.bigScoreSize = int(self.SCALE * 0.6)
+            self.bigScoreSize = self.SCALE  // 2
         self.ySpacing = 25 * self.bigScoreSize // self.SCALE
 
         # Capture key constants used by the game
@@ -355,11 +355,12 @@ class AsteroidsGame:
                     self._explode_cleanup()
                     if self.lett_exp_idx == len(objs) - 1:
                         if self.game_mode == GAME_MODE.TITLE:
-                            # Last letter to explode, so wipe big score and display start message
-                            self.display.fill_rect(self.MAXSCREEN_X * 2 // 10, self.MAXSCREEN_Y * 9 // 16, 
-                                                   self.MAXSCREEN_X * 6 // 10, self.MAXSCREEN_Y * 5 // 16, self.display.black)
+                            # Last letter to explode, so display start message
                             # self.display.text("Press Start", self.MAXSCREEN_X // 2 - 50, self.MAXSCREEN_Y * 5 // 8, self.display.white)
-                            self.scoreTracker.show_text(self.MAXSCREEN_Y * 6 // 8, "Press Start", self.display.green)
+                            if self.display.circular:
+                                self.scoreTracker.show_text(self.MAXSCREEN_Y * 5 // 8, "Press Start", self.display.green)
+                            else:
+                                self.scoreTracker.show_text(self.MAXSCREEN_Y * 6 // 8, "Press Start", self.display.green)
                             
                     # Set next letter to explode index after all the checks above.
                     self.lett_exp_idx = self.lett_exp_next
@@ -381,8 +382,8 @@ class AsteroidsGame:
                 self.title_sequence_stage = -1 # So it gets incremented to zero by next frame update
             elif self.title_sequence_stage > 125:
                 # Title has been idling for around 100 frames, show the high scores
-                self.display.fill_rect(self.MAXSCREEN_X * 2 // 10, self.MAXSCREEN_Y * 9 // 16, 
-                                        self.MAXSCREEN_X * 6 // 10, self.MAXSCREEN_Y * 5 // 16, self.display.black)
+                self.display.fill_rect(self.MAXSCREEN_X * 1 // 10, self.MAXSCREEN_Y * 9 // 16, 
+                                        self.MAXSCREEN_X * 8 // 10, self.MAXSCREEN_Y * 9 // 16, self.display.black)
                 self.scoreTracker.show_highscores()
         else:
             # We get here when game mode is GAME_OVER.

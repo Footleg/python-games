@@ -255,8 +255,8 @@ class Scores:
     def show_highscores(self):
         """ Show table of high scores """
         self.char_edit_idx = self.name_length
-        y = self.MAX_Y * 3 // 20
         ySpacing = 50 * self.scoreTextSize
+        y = (self.MAX_Y // 2) - (ySpacing * (self.num_names - 1) // 2)
         for i in range(self.num_names):
             self._draw_text_line(i, y, self.display.white)
             y += ySpacing
