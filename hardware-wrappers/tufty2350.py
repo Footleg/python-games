@@ -17,6 +17,7 @@
 
 from machine import Timer, reset
 from time import sleep_ms, sleep_us, ticks_diff, ticks_us, sleep
+import ujson as json
 
 class Hardware_Wrapper:
     # Methods to wrap timing functions. Just return MicroPython utime methods
@@ -126,3 +127,40 @@ class Hardware_Wrapper:
 
     def reset(self):
         reset()
+
+    def load_data(self, filename, id_str):
+        """Load scores from JSON file."""
+        state = {}
+        State.load(filename, state)
+
+        # Convert state data format into scores dictionary
+        scorer_names = []
+        high_scores = []
+        for key, value in sorted(state.items()):
+            scorer_names.append(key[1:])
+            high_scores.append(value)
+
+        data = {}
+        data[id_str] = [
+            {"score": score, "name": name}
+            for score, name in zip(high_scores, scorer_names)
+        ]
+
+        if isinstance(data, dict):
+            return data
+
+    def save_data(self, data, filename, id_str):
+        """Save data to a JSON file."""
+        score_data = data.get(id_str)
+        scorer_names = []
+        high_scores = []
+        idx = 1
+        for entry in score_data:
+            score = entry.get("score")
+            name_txt = entry.get("name")
+            scorer_names.append(f"{idx}{name_txt}")
+            high_scores.append(score)
+            idx += 1
+        state = {name: val for name, val in zip(scorer_names, high_scores)}
+
+        State.save(filename, state)

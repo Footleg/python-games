@@ -9,7 +9,6 @@
 # with Python and Pygame installed.
 #
 # Released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
-#
 """
 
 import pygame
@@ -22,7 +21,7 @@ import sys
 script_dir = os.path.dirname(os.path.abspath(__file__))
 target_path = os.path.join(script_dir, "../../hardware-wrappers")
 sys.path.append(os.path.abspath(target_path))
-from hardware_pygame import Hardware_Wrapper
+from hardware_pygame import Hardware_Wrapper # type: ignore[import-not-found]
 
 from asteroids import AsteroidsGame
 
@@ -30,7 +29,7 @@ from asteroids import AsteroidsGame
 def main():
     """Main entry point for the game launcher."""
     # Create the display device with the resolution of your choice
-    display = Hardware_Wrapper(400, 400) # (240, 240, True) (320, 240) (400, 300) (640, 480) (800, 600) (1600, 960) 
+    display = Hardware_Wrapper(800, 600) # (240, 240, True) (320, 240) (320, 320, True) (400, 300) (480, 480) (640, 480) (800, 600) (1600, 960) (1920, 1080) 
     
     # Set font size for this app
     display.set_font('Arial', 28)

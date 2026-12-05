@@ -38,7 +38,7 @@ sys.path.insert(0, APP_DIR)
 badge.mode(HIRES)
 
 # setup for our app objects
-screen.font = rom_font.sins
+screen.font = font.sins
 
 # Called once to initialise your app.
 def init():
