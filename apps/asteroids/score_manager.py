@@ -65,7 +65,10 @@ class Scores:
         if self.MAXSCREEN_Y < 439:
             self.num_names = 5
         elif self.MAXSCREEN_Y < 599:
-            self.num_names = 8
+            if hardware.circular:
+                self.num_names = 6
+            else:
+                self.num_names = 8
         elif self.MAXSCREEN_Y < 799:
             self.num_names = 10
         elif self.MAXSCREEN_Y < 999:
@@ -110,12 +113,12 @@ class Scores:
         # Load scores if any
         self.load_high_scores(self.score_id)
 
-    def highScoreEntry(self,score):
+    def highScoreEntry(self,score, yPos):
         # Score entry will get called every frame until it returns true to indicate that editing has finished
         editingDone = False
         if self.edit:
             # Already editing, render score editor
-            self._draw_text_line(self.highscore_edit_idx, self.MAX_Y * 7 // 10, self.display.white)
+            self._draw_text_line(self.highscore_edit_idx, yPos*self.SCALE, self.display.white)
             didEdit = False
             ticksSinceEdit = self.display.ticks_diff(self.display.ticks_us(), self.last_edit_tick)
             # Check for keyboard inputs
@@ -214,7 +217,7 @@ class Scores:
             idx = chars - 1 - i
             if score == -1:
                 glyph_idx = self.all_glyphs_list.index(msg[idx])
-                if glyph_idx < 0 or glyph_idx > len(self.all_glyphs_list)-1:
+                if glyph_idx < 0 or glyph_idx > len(self.all_glyphs_list)-2:
                     # Catch case msg uses glyph does not exist
                     glyph_idx = -1 # Use space if no glyph for character
             elif idx > self.name_length:

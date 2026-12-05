@@ -67,6 +67,8 @@
     DONE: Rewrite Vector Glyphs implementation to use dictionary of glyph objects
     DONE: Add high scores saving.
     DONE: Replace all text use with vector glyphs
+    TODO: Asteroids should shove ship when destroying it, so break up has momentum from collision.
+    TODO: Ship should fragment into more pieces when it is hit.
     TODO: Titles very slow on Presto. Speed up on slower boards and get to high score entry faster.
     TODO: Add flying saucer which shoots towards ship position. These bullets should also hit rocks, but 
           not increment the score. This will force player to move.
@@ -74,17 +76,13 @@
     TODO: Hitboxes circles are not centred on mean distance of points from centre.
     TODO: Missiles have ship velocity added to them, which means you can create 
           stationary missiles when flying pointing backwards. These need to eventually expire.
-    TODO: Ship should fragment into more pieces when it is hit.
     TODO: Add special weapons. Massive promity pulse and cluster bombs.
 
     BUGS:
     BUG: Ship can start game with rotational momentum from previous game.
-    BUG: On Tildagon where screen is cleared each frame, the shot yourself message does not persist.
     BUG: Missiles live after the game restarts if on screen from last game.
     BUG: If you manage to shoot all the rocks, no new rocks spawn (can't reproduce now).
     BUG: Ship is a bit too large on 240 x 240
-    BUG: Restore initial lives to 3
-    BUG: Restore title letter explosion frames to > 1
 """ 
 from math import sin,cos,radians,sqrt,floor
 from random import randint
@@ -163,6 +161,17 @@ class AsteroidsGame:
         self.KEY_RUN = hardware.KEY_RUN
         self.KEY_SHIELD = hardware.KEY_SHIELD
 
+        # Game parameters calculated once to save repeated computation
+        self.high_scores_id = f"aste{'c' if hardware.circular else 'r'}{hardware.width * hardware.height//38400:02d}"
+        if self.display.circular:
+            self.msg_y_pos = self.MAXSCREEN_Y * 5 // 8
+        else:
+            self.msg_y_pos = self.MAXSCREEN_Y * 6 // 8
+        if self.MAXSCREEN_X < 799:
+            self.wrap_msgs = True
+        else:
+            self.wrap_msgs = False
+            
         # Game performance flags
         self._title_frm_count = 0
         self._fps_tracked = 0
@@ -176,13 +185,12 @@ class AsteroidsGame:
         self.max_missiles = hardware.width // 40
         self.debug = False
         self.hitbox_scale = 0.98 # 1.0 is exact mean object size
-        self.initial_lives = 1 # Initial number of lives
+        self.initial_lives = 3 # Initial number of lives
         self.speed_cap = 600
         self.max_ship_tumble = 250
         self.ship_spin_power = 1.8  # Amount of rotational trust given to the ship per 1/25th of a second
         self.adj_spin_power = self.ship_spin_power
         self.wrap = False
-        self.high_scores_id = f"aste{'c' if hardware.circular else 'r'}{hardware.width * hardware.height//38400:02d}"
 
         # Game state
         self.game_mode = GAME_MODE.TITLE
@@ -292,9 +300,9 @@ class AsteroidsGame:
             self.display.fill(self.display.black)
             self.title_pos_x = self.MAX_X // 2
             self.title_pos_y = self.MAX_Y // 8
-            self.y_inc = self.MAX_Y // 6000         # 70
-            self.size_inc = self.MAX_X // 32000     # 10
-            self.max_title_size = self.MAX_X // 400 # 800
+            self.y_inc = self.MAX_Y // 6000
+            self.size_inc = self.MAX_Y // 22000
+            self.max_title_size = self.MAX_X // 400
             self.lett_exp_idx = 0
             self.lett_exp_next = 0
         elif self.title_sequence_stage < 20: # 20 frames after letters stop enlarging
@@ -305,23 +313,23 @@ class AsteroidsGame:
             
             # Move letters to the left of screen centre each per frame. 
             # Amount is proportional to number of letters so the title stays in the centre.
-            self.title_pos_x -= self.MAX_X * len(objs) // 2540 
+            title_pos_x = (self.MAX_X // 2) - objs[0].size * (len(objs) - 1) * 16
             offset_x = 0
             still_growing = False
-            for i in objs:
+            for obj in objs:
                 # Enlarge letters until they reach max size
-                if i.size < self.max_title_size:
+                if obj.size < self.max_title_size:
                     self.title_pos_y += self.y_inc
-                    i.size += self.size_inc
-                    i.x = self.title_pos_x + (offset_x * i.size * 32)
-                    i.y = self.title_pos_y + i.size * 60
-                    i.back_colour = self.red_shades[26 * i.size // self.max_title_size]
+                    obj.size += self.size_inc
+                    obj.x = title_pos_x + (offset_x * obj.size * 32)
+                    obj.y = self.title_pos_y + obj.size * 60
+                    obj.back_colour = self.red_shades[26 * obj.size // self.max_title_size]
                     still_growing = True
                 else:
                     # Stop enlarging letters
-                    i.tumble = 0
+                    obj.tumble = 0
                     
-                self._update_object(i, False)
+                self._update_object(obj, False)
                 offset_x += 1
             
             if still_growing:
@@ -335,32 +343,29 @@ class AsteroidsGame:
             # We get here when title letters have been displayed at full size for 20 cycles
             # Now we make each of them explode in turn. We come into this code block if
             # there are letters still to explode.
-            i = objs[self.lett_exp_idx]
+            obj = objs[self.lett_exp_idx]
 
             # Need to prep letters for explode first.
             if self.lett_exp_idx == self.lett_exp_next:
                 # Prep this letter for explode
-                i.exp = 0
-                self._init_explode(i, 50, 1)
+                obj.exp = 0
+                self._init_explode(obj, 50, 1)
                 self.lett_exp_next += 1
                 # Wipe letter out
-                i.size = 0
-                self._update_object(i, False)
+                obj.size = 0
+                self._update_object(obj, False)
             else:
                 # Iterate explosion one frame until the number of explosion cycles has elapsed for this letter
-                if i.exp < 1: #WAS 10
+                if obj.exp < 10:
                     self._explode()
-                    i.exp += 1
+                    obj.exp += 1
                 else:
                     self._explode_cleanup()
                     if self.lett_exp_idx == len(objs) - 1:
                         if self.game_mode == GAME_MODE.TITLE:
                             # Last letter to explode, so display start message
                             # self.display.text("Press Start", self.MAXSCREEN_X // 2 - 50, self.MAXSCREEN_Y * 5 // 8, self.display.white)
-                            if self.display.circular:
-                                self.scoreTracker.show_text(self.MAXSCREEN_Y * 5 // 8, "Press Start", self.display.green)
-                            else:
-                                self.scoreTracker.show_text(self.MAXSCREEN_Y * 6 // 8, "Press Start", self.display.green)
+                            self.scoreTracker.show_text(self.msg_y_pos, "Press Start", self.display.green)
                             
                     # Set next letter to explode index after all the checks above.
                     self.lett_exp_idx = self.lett_exp_next
@@ -381,14 +386,18 @@ class AsteroidsGame:
                 # Title has been showing high scores long enough, restart it
                 self.title_sequence_stage = -1 # So it gets incremented to zero by next frame update
             elif self.title_sequence_stage > 125:
-                # Title has been idling for around 100 frames, show the high scores
-                self.display.fill_rect(self.MAXSCREEN_X * 1 // 10, self.MAXSCREEN_Y * 9 // 16, 
-                                        self.MAXSCREEN_X * 8 // 10, self.MAXSCREEN_Y * 9 // 16, self.display.black)
+                # Title has been idling for around 100 frames, wipe Press Start message and show the high scores
+                if self.display.circular:
+                    self.display.fill_rect(self.MAXSCREEN_X * 1 // 10, self.MAXSCREEN_Y * 9 // 16, 
+                                            self.MAXSCREEN_X * 8 // 10, self.MAXSCREEN_Y * 4 // 16, self.display.black)
+                else:
+                    self.display.fill_rect(self.MAXSCREEN_X * 1 // 10, self.MAXSCREEN_Y * 11 // 16, 
+                                            self.MAXSCREEN_X * 8 // 10, self.MAXSCREEN_Y * 4 // 16, self.display.black)
                 self.scoreTracker.show_highscores()
         else:
             # We get here when game mode is GAME_OVER.
             # We keep looping to here until high score name editing is done (or if not a high score just once to show the score)
-            if self.scoreTracker.highScoreEntry(self.score):
+            if self.scoreTracker.highScoreEntry(self.score, self.msg_y_pos):
                 # Score editing is finished
                 if self.highscore_just_confirmed:
                     # Jump straight to showing the high scores part of the title sequence
@@ -575,8 +584,10 @@ class AsteroidsGame:
         self.ship.size = 3 * self.SCALE
         self._shields_up()
         self.ship.self_destruct = False
-        self.display.fill_rect(self.MAXSCREEN_X // 2 - 120, self.MAXSCREEN_Y // 2 - 2, 244, 30, self.display.black) # Clear message text
-        
+        if self.wrap_msgs:
+            self.display.fill_rect(self.MAXSCREEN_X // 8, self.MAXSCREEN_Y * 3 // 8, self.MAXSCREEN_X * 6 // 8, self.MAXSCREEN_Y * 2 // 8, self.display.black) # Clear message text
+        else:
+             self.display.fill_rect(0, self.MAXSCREEN_Y * 7 // 16, self.MAXSCREEN_X, self.MAXSCREEN_Y * 2 // 16, self.display.black) # Clear message text
     
     def _init_missiles(self):
         """Create missiles pool."""
@@ -1357,7 +1368,7 @@ class AsteroidsGame:
             self.ship.exp += 1
             if self.ship.self_destruct:
                 # self.display.text("Player shot themselves!", self.MAXSCREEN_X // 2 - 118, self.MAXSCREEN_Y // 2, self.display.red)
-                if self.MAXSCREEN_X < 799:
+                if self.wrap_msgs:
                     self.scoreTracker.show_text(self.MAXSCREEN_Y // 2 - self.ySpacing, "Player shot", self.display.red)
                     self.scoreTracker.show_text(self.MAXSCREEN_Y // 2 + self.ySpacing, "themselves", self.display.red)
                 else:
