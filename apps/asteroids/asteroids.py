@@ -315,6 +315,12 @@ class AsteroidsGame:
             self.max_title_size = self.MAX_X // 400
             self.lett_exp_idx = 0
             self.lett_exp_next = 0
+            # Reset letters for title sequence
+            for obj in objs:
+                obj.exp = 0
+                obj.size = 0
+                obj.colour = self.display.white
+                obj.back_colour = self.display.red
         elif self.title_sequence_stage < 20: # 20 frames after letters stop enlarging
             # First stage is zooming in of the title letters, trailing red (fades from black to red)
             # title sequence stage remains == 1 until letters reach their full size,
@@ -525,10 +531,7 @@ class AsteroidsGame:
         else:
             self.over_list[1].y = self.SCALE * 20
         self.over_list[1].colour = self.display.blue
-        # Reset title letters for next title sequence
-        for i in self.titleLetts:
-            i.size = 0
-            i.back_colour = self.display.red
+        self.over_list[1].exp = 0
         # Reset ship
         self._new_ship()
 
@@ -720,7 +723,7 @@ class AsteroidsGame:
         if (obj.exp > -1 and obj.tumble == 0) or (obj.size > 0 and obj.tumble != 0):
             self._move_object(obj, explode)
             c = obj.colour
-            if obj.exp > 1:
+            if obj.exp > 1 and obj.size > 0:
                 c = self.grey2red_shades[(60 - obj.exp)//2]
             self._draw_object_lines(obj, hitbox, c)
 
