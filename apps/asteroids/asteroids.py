@@ -21,6 +21,70 @@
 # This version copyright (C) 2026 Paul Fretwell - aka 'Footleg'
 # 
 # Released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
+
+   FIXED: Prevent ship still being able to fire and thrust while its exploding.
+   FIXED: Exploding ship parts need to continue moving in the direction of the ship.
+   FIXED: Lives markers steal the A from GAME OVER message.
+   FIXED: Scores and Lives are not being displayed. Seem to be drawn and immediately cleared.
+   FIXED: Game Over text is not centred on all screen sizes.
+   FIXED: Thrust kills frame rate on Tufty badge. Limit if fps drops below 20
+   FIXED: Rate of ship slowing needs to be proportional to speed
+   FIXED: Hitbox of asteroids is too small, so ship appears to pass through them.
+   FIXED: Missiles can double hit asteroids, so a big rock splits and the same 
+          missile hits one of the children before being deactivated.
+   FIXED: Objects are not drawn across screen wrap boundaries, so larger rocks
+          suddenly jump from one side of the screen to the other. 
+   FIXED: Calculate total rock payload of game (total asteroids if all broke down to smallest).
+          Introduce a new rock if it falls below a threshold to avoid the almost empty screen
+          as rocks are taken out.
+   FIXED: Wrap object collision detection, so collisions are detected with wrapped
+          portions of asteroids, and wrapped portions can be hit by missiles.
+   FIXED: Measure fps in title sequence to set feature toggles if frame rate below a threshold.
+   FIXED: Increase rock minimum speed on each addition.
+   FIXED: Too many fragmenting asteroids kills fps. Reduce fragments when multiple hits.
+   FIXED: Hitboxes are square. Change to object centre distance basis.
+   FIXED: Ship to asteroid collisions use only centre point of ship, so parts of ship can pass 
+          through asteroids.
+    DONE: Replace red ship with bubble shield for protection. Make it possible to activate in game.
+    DONE: Asteroids can overlap when they split. Make them deflect off each other.
+    DONE: Make movement speed time based so not affected by frame rate.
+    DONE: Make shield stay on for a few seconds after the last bounce.
+    DONE: Add shield off period before allowing re-activation.
+    DONE: Splitting of asteroids does not conserve momentum. Needs replimentation.
+    DONE: Use wrapped collision detection for ship both for asteroids collisions and shield bounces.
+    DONE: Ship should be able to shoot itself.
+    DONE: Support circular screen wrapping.
+    DONE: Centre score and set spacing based on font size per hardware device.
+    DONE: Shrink life markers on smaller screens and move to bottom for circular screens.
+    DONE: Missiles travel too far on bigger screens, and are too closely spaced at slower frame rates.
+    DONE: Missiles pass through asteroids in the bottom left screen corner.
+    DONE: Add rotational momentum to ship.
+    DONE: Transfer rotation to ship on collision with asteroids.
+    DONE: Rewrite Vector Glyphs implementation to use dictionary of glyph objects
+    DONE: Add high scores saving.
+    DONE: Replace all text use with vector glyphs
+    TODO: Ship should fragment into more pieces when it is hit.
+    TODO: Smallest asteroids are taken out of play before explosion animation.
+    TODO: Ship rotation should not stop unless reverse thrust applied. Just slow to smallest amount.
+    TODO: Asteroids should shove ship when destroying it, so break up has momentum from collision.
+    TODO: Randomise the addition of new rocks so sometimes 2 smaller rocks spawn in place of one larger.
+    TODO: Rarely spawn a super large rock (based on screen size).
+    TODO: Require larger rocks to take multiple hits to split them. Base points on hits and splits.
+    TODO: Make missiles larger 2x2 pixels on higher resolution screens.
+    TODO: Titles very slow on Presto. Speed up on slower boards and get to high score entry faster.
+    TODO: Add flying saucer which shoots towards ship position. These bullets should also hit rocks, but 
+          not increment the score. This will force player to move.
+    TODO: Shooting flyling saucer should increment lives.
+    TODO: Hitboxes circles are not centred on mean distance of points from centre.
+    TODO: Missiles have ship velocity added to them, which means you can create 
+          stationary missiles when flying pointing backwards. These need to eventually expire.
+    TODO: Add special weapons. Massive promity pulse and cluster bombs.
+
+    BUGS:
+    BUG: Ship can start game with rotational momentum from previous game.
+    BUG: Missiles live after the game restarts if on screen from last game.
+    BUG: If you manage to shoot all the rocks, no new rocks spawn (can't reproduce now).
+    BUG: Ship is a bit too large on 240 x 240
 """ 
 from math import sin,cos,radians,sqrt,floor
 from random import randint
@@ -139,10 +203,14 @@ class AsteroidsGame:
 
         # Single objects
         self.scoreTracker = Scores(hardware, self._update_object, self.bigScoreSize, self.high_scores_id, "asteroids_scores")
-        shipGlyph = Glyph([0, 140, 180, 220, 0], [15, 15, 10, 15, 15],"^")
-        self.ship = Vector_Object(Obj_Types.SHIP, shipGlyph, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE, self.display.white, self.display.black)
-        self.ship.coll = self.ship.size * 4 # Sets size of shield collision boundary
-        self.ship.colour = self.display.green
+        shipGlyph = Glyph([0, 140, 180, 220, 0], [30, 30, 18, 30, 30],"^")
+        shipGlyphCrash = Glyph([0, 31, 113, 140, 180, 220, 248, 329, 0], [30, 13, 14, 30, 18, 30, 14, 13, 30],"^")
+        shipSize = 3 * self.SCALE // 2
+        self.shipTemplate = Vector_Object(Obj_Types.SHIP, shipGlyph, 0, self.MAX_X // 2, self.MAX_Y // 2, shipSize, self.display.green, self.display.black)
+        self.shipCrashTemplate = Vector_Object(Obj_Types.SHIP, shipGlyphCrash, 0, 0, 0, shipSize, self.display.white, self.display.black)
+        self.shipTemplate.coll = self.shipTemplate.size * 8 # Sets size of shield collision boundary
+        self.shipTemplate.lives = self.initial_lives
+        self.ship = self.shipTemplate.clone()
         self.shield_was_on = False
         self.shield_on_tick = 0
         self.shield_off_tick = 0
@@ -514,14 +582,12 @@ class AsteroidsGame:
     
     def _new_ship(self):
         """Reset ship to start position."""
-        self.ship.exp = 0
-        self.ship.x = self.MAX_X // 2
-        self.ship.y = self.MAX_Y // 2
-        self.ship.ax = 0
-        self.ship.ay = 0
-        self.ship.size = 3 * self.SCALE
+        lives = self.ship.lives
+        deg = self.ship.deg
+        self.ship = self.shipTemplate.clone()
+        self.ship.lives = lives
+        self.ship.deg = deg
         self._shields_up()
-        self.ship.self_destruct = False
         if self.wrap_msgs:
             self.display.fill_rect(self.MAXSCREEN_X // 8, self.MAXSCREEN_Y * 3 // 8, self.MAXSCREEN_X * 6 // 8, self.MAXSCREEN_Y * 2 // 8, self.display.black) # Clear message text
         else:
@@ -673,7 +739,7 @@ class AsteroidsGame:
                     self.ship.spin_thrust = 0.0
                     if self.debug:
                         print("Stopped Spin")
-            self.ship.tumble += floor(self.ship.spin_thrust)
+            self.ship.tumble += self.ship.spin_thrust
             if self.debug:
                 print(f"Applied spin: {self.ship.spin_thrust}")
             self.ship.spin_thrust = 0.0
@@ -727,29 +793,41 @@ class AsteroidsGame:
             if obj.x < 0:
                 obj.x = self.MAX_X
 
-        if obj.type == Obj_Types.SHIP:
-            obj.deg += obj.tumble * 6 // self.fps # Ship spins slower than asteroids for same tumble level
-        else:
-            obj.deg += obj.tumble * 25 // self.fps
-        while obj.deg > 359:
-            obj.deg -= 360
-        while obj.deg < 0:
-            obj.deg += 360
+        if obj.tumble:
+            if obj.type == Obj_Types.SHIP:
+                obj.deg += int(obj.tumble * 6 / self.fps) # Ship spins slower than asteroids for same tumble level
+            else:
+                obj.deg += obj.tumble * 25 // self.fps
+            while obj.deg > 359:
+                obj.deg -= 360
+            while obj.deg < 0:
+                obj.deg += 360
         
         # Recalculate coordinates of all points in the vector for object position, rotation, scale and explode state
+        if explode:
+            degBase1 = obj.deg + (obj.size * obj.exp // 6000)
+            degBase2 = obj.deg - (obj.size * obj.exp // 6000)
+            if obj.type == Obj_Types.SHIP:
+                obj.size += obj.size // 50
+            else:
+                obj.size += obj.size // 90
+        else:
+            degBase1 = obj.deg
+            degBase2 = obj.deg
         for i in range(0, obj.pts - 2, 2):
-            deg1 = int(obj.deg + obj.ptdeg[i // 2]) + (obj.size // 150) * explode
+            deg1 = degBase1 + obj.glyph.deg[i // 2]
+            deg2 = degBase2 + obj.glyph.deg[1 + i // 2]
+            if obj.type == Obj_Types.SHIP and explode:
+                deg1 += obj.randExpldSpin[i]
+                deg2 += obj.randExpldSpin[i+1]
             while deg1 > 359:
                 deg1 -= 360
-            deg2 = int(obj.deg + obj.ptdeg[1 + i // 2]) - (obj.size // 150) * explode
             while deg2 > 359:
                 deg2 -= 360
-            if explode:
-                obj.size += 10
-            obj.pt[i].x = int(obj.ptrad[i // 2] * obj.size * obj.scale * self.icos[deg1] // VECTORSCALE + obj.x)
-            obj.pt[i].y = int(obj.ptrad[i // 2] * obj.size * obj.scale * self.isin[deg1] // VECTORSCALE + obj.y)
-            obj.pt[i + 1].x = int(obj.ptrad[1 + i // 2] * obj.size * obj.scale * self.icos[deg2] // VECTORSCALE + obj.x)
-            obj.pt[i + 1].y = int(obj.ptrad[1 + i // 2] * obj.size * obj.scale * self.isin[deg2] // VECTORSCALE + obj.y)
+            obj.pt[i].x = int(obj.glyph.rad[i // 2] * obj.size * obj.scale * self.icos[deg1] // VECTORSCALE + obj.x)
+            obj.pt[i].y = int(obj.glyph.rad[i // 2] * obj.size * obj.scale * self.isin[deg1] // VECTORSCALE + obj.y)
+            obj.pt[i + 1].x = int(obj.glyph.rad[1 + i // 2] * obj.size * obj.scale * self.icos[deg2] // VECTORSCALE + obj.x)
+            obj.pt[i + 1].y = int(obj.glyph.rad[1 + i // 2] * obj.size * obj.scale * self.isin[deg2] // VECTORSCALE + obj.y)
     
     def _thrust(self):
         """Apply thrust to ship."""
@@ -982,14 +1060,31 @@ class AsteroidsGame:
                     # Test ship for collision with missile
                     impact = self._check_object_collision(self.bullets[i],self.ship)
                     if impact:
-                        # Ship missile collision
+                        # Ship missile collision, erase missle
                         self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
-                        self.ship.exp = 1
-                        self.ship.self_destruct = True
                         self.bullets[i].active = False
+                        # Explode ship and set flag fro self inflicted
+                        self._explode_ship()
+                        self.ship.self_destruct = True
             else:
                 self.bullets[i].active = False
-    
+
+    def _explode_ship(self):
+        # Swap ship for a copy of the crash template model, then copy over properties
+        ship = self.ship
+        self.ship = self.shipCrashTemplate.clone()
+        self.ship.x = ship.x
+        self.ship.y = ship.y
+        self.ship.ax = ship.ax
+        self.ship.ay = ship.ay
+        self.ship.deg = ship.deg
+        self.ship.tumble = ship.tumble
+        self.ship.lives = ship.lives
+        self.ship.exp = 1
+        # Erase old ship
+        ship.colour = ship.back_colour
+        self._update_object(ship, False, self.debug)
+
     def _check_object_collision(self, objPoint, objPerimeter):
         """ Tests for collision between a point and the perimeter of an object.
             For bullets versus ship or bullets versus asteroids.
@@ -1180,7 +1275,7 @@ class AsteroidsGame:
                     and self._check_object_collision(self.ship, self.asteroids[i]) 
                 ):
                     # Start ship explosion
-                    self.ship.exp = 1
+                    self._explode_ship()
                 # Terminate asteroid explosion if slow frame rate
                 if (self.fps < 14 and self.asteroids[i].exp > 8):
                     self.asteroids[i].exp = 60
@@ -1352,6 +1447,9 @@ class AsteroidsGame:
                 keys += " T"
             self.display.fill_rect(10, self.MAXSCREEN_Y - 30, self.display.fontWidth * 36, self.display.fontHeight + 5, self.backcolour)
             self.display.text(f"keys:{keys} fps:({self.title_fps}){fps} payl:{self.total_rock_payload} peak:{self.peak_rock_payload}", 12, self.MAXSCREEN_Y - 25, self.display.blue)
+        # else:
+        #     self.display.fill_rect(10, self.MAXSCREEN_Y - 30, self.display.fontWidth * 4, self.display.fontHeight + 5, self.backcolour)
+        #     self.display.text(f"{fps}", 12, self.MAXSCREEN_Y - 25, self.display.blue)
 
         # Prevent zero value on frame before timing starts
         if fps == 0:

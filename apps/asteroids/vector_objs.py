@@ -8,6 +8,9 @@
 #
 # Released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
 """
+
+from random import randint
+
 class Obj_Types():
     SHIP = 1
     ASTEROID = 2
@@ -32,8 +35,7 @@ class Vector_Object():
         self.coll = self.size          # collision h and w (converted to mean radius using calc_coll later)
         self.exp = 0                   # explode progression
         self.pt = []                   # active points
-        self.ptrad = glyph.rad         # radius - points
-        self.ptdeg = glyph.deg         # degrees - points
+        self.glyph = glyph
         self.pts = len(glyph.rad) * 2  # number of points (double the number of glyph points as converted to lines between them)
         self.tumble = tumble           # degrees added for tumbling
         self.active = True             # show on screen, move...
@@ -41,21 +43,40 @@ class Vector_Object():
         self.colour = colour 
         self.type = object_type
         # Additional properties only for ships
-        if object_type == 1:
+        if object_type == Obj_Types.SHIP:
             self.lives = 0
-            self.self_destruct = 0
+            self.self_destruct = False
             self.spin_thrust = 0.0
             self.shields_on = False             # ship can take damage
+            self.randExpldSpin = []
+            for i in range(0, self.pts):
+                self.randExpldSpin.append(randint(-10, 10))
 
         for i in range(0, self.pts):
             self.pt.append(Obj_Point())
+
+    def clone(self):
+        """Return an independent copy of this vector object."""
+        cloned = Vector_Object(self.type, self.glyph, self.tumble, self.x, self.y, self.size, self.colour, self.back_colour)
+        for name, value in self.__dict__.items():
+            if name == "pt":
+                value = []
+                for point in self.pt:
+                    cloned_point = Obj_Point()
+                    cloned_point.x = point.x
+                    cloned_point.y = point.y
+                    value.append(cloned_point)
+            elif isinstance(value, list):
+                value = value.copy()
+            setattr(cloned, name, value)
+        return cloned
 
 
     def calc_coll(self, scale=1.0):
         """ Sets collision radius to mean of object points radius """
         mean_rad = 0
-        for i in range(len(self.ptrad)-1):
-            mean_rad += self.ptrad[i];
-        mean_rad = int(self.size * self.scale * scale * mean_rad) // ((len(self.ptrad)-1) * 4)
+        for i in range(len(self.glyph.rad)-1):
+            mean_rad += self.glyph.rad[i];
+        mean_rad = int(self.size * self.scale * scale * mean_rad) // ((len(self.glyph.rad)-1) * 4)
         self.coll = mean_rad
 
