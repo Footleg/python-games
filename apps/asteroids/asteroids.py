@@ -63,11 +63,12 @@
     DONE: Rewrite Vector Glyphs implementation to use dictionary of glyph objects
     DONE: Add high scores saving.
     DONE: Replace all text use with vector glyphs
-    TODO: Ship should fragment into more pieces when it is hit.
-    TODO: Smallest asteroids are taken out of play before explosion animation.
+    DONE: Ship should fragment into more pieces when it is hit.
+   FIXED: Smallest asteroids are taken out of play before explosion animation.
     TODO: Ship rotation should not stop unless reverse thrust applied. Just slow to smallest amount.
     TODO: Asteroids should shove ship when destroying it, so break up has momentum from collision.
     TODO: Randomise the addition of new rocks so sometimes 2 smaller rocks spawn in place of one larger.
+    TODO: Allow max rock size up to 10, but increment the max as a level difficultly as the game progresses.
     TODO: Rarely spawn a super large rock (based on screen size).
     TODO: Require larger rocks to take multiple hits to split them. Base points on hits and splits.
     TODO: Make missiles larger 2x2 pixels on higher resolution screens.
@@ -83,7 +84,7 @@
     BUGS:
     BUG: Ship can start game with rotational momentum from previous game.
     BUG: Missiles live after the game restarts if on screen from last game.
-    BUG: If you manage to shoot all the rocks, no new rocks spawn (can't reproduce now).
+   FIXED: If you manage to shoot all the rocks, no new rocks spawn.
     BUG: Ship is a bit too large on 240 x 240
 """ 
 from math import sin,cos,radians,sqrt,floor
@@ -118,7 +119,7 @@ class GAME_MODE():
 
 # Static data for UI elements (shared across instances)
 rotn = [-3,-2,-1,1,2,3] # tumble, removed zero
-scoring = [0,100,50,30,20,15,10,4,2,1] # points scored for each asteroid size
+scoring = [0,100,50,40,30,20,15,10,5,2,1] # points scored for each asteroid size
 VECTORSCALE = 40000 # Object radii are divided by this when plotting on screen
 
 class AsteroidsGame:
@@ -232,7 +233,7 @@ class AsteroidsGame:
         # Initialize colour shades
         self.white_shades = []
         self.red_shades = []
-        self.green_shades = []
+        self.grey2red_shades = []
         self.yellow_shades = []
         self._init_shades()
 
@@ -258,7 +259,10 @@ class AsteroidsGame:
             shade = i * 8
             self.white_shades.append(self.display.color_from_rgb(shade, shade, shade))
             self.red_shades.append(self.display.color_from_rgb(shade, 0, 0))
-            self.green_shades.append(self.display.color_from_rgb(0, shade, 0))
+            if i < 16:
+                self.grey2red_shades.append(self.display.color_from_rgb(shade//2, shade//2, shade//2))
+            else:
+                self.grey2red_shades.append(self.display.color_from_rgb(shade, 248-shade, 248-shade))
             self.yellow_shades.append(self.display.color_from_rgb(shade, shade, 0))
     
     def _perimeter(self, obj):
@@ -716,8 +720,8 @@ class AsteroidsGame:
         if (obj.exp > -1 and obj.tumble == 0) or (obj.size > 0 and obj.tumble != 0):
             self._move_object(obj, explode)
             c = obj.colour
-            if obj.exp > 30:
-                c = self.white_shades[60 - obj.exp]
+            if obj.exp > 1:
+                c = self.grey2red_shades[(60 - obj.exp)//2]
             self._draw_object_lines(obj, hitbox, c)
 
     def _slow_ship(self):
@@ -807,10 +811,8 @@ class AsteroidsGame:
         if explode:
             degBase1 = obj.deg + (obj.size * obj.exp // 6000)
             degBase2 = obj.deg - (obj.size * obj.exp // 6000)
-            if obj.type == Obj_Types.SHIP:
-                obj.size += obj.size // 50
-            else:
-                obj.size += obj.size // 90
+            # Set how fast the object parts appear to fly apart
+            obj.size += obj.size // 50
         else:
             degBase1 = obj.deg
             degBase2 = obj.deg
@@ -974,7 +976,7 @@ class AsteroidsGame:
                 while sqrt(objs[i].ax**2 + objs[i].ay**2) > self.speed_cap:
                     objs[i].ax //= 2
                     objs[i].ay //= 2
-                objs[i].size = parent.size
+                objs[i].size = parent.size - self.SCALE
                 objs[i].tumble = rotn[randint(0, 5)]
                 objs[i].calc_coll(self.hitbox_scale)
                 objs[i].exp = 0
@@ -1044,14 +1046,15 @@ class AsteroidsGame:
                             # Asteroid missile collision
                             self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
                             self.score += scoring[self.asteroids[j].size // self.SCALE]
-                            self.asteroids[j].size -= self.SCALE
-                            if self.asteroids[j].size > 100:
+                            if self.asteroids[j].size > self.SCALE + 1:
                                 self._split_asteroid(self.asteroids, j)
+                                # Shink and stop asteroid for it's disintegration as it splits
+                                self.asteroids[j].size -= 3 * self.SCALE // 2
+                                self.asteroids[j].tumble = 0
+                                self.asteroids[j].ax = 0
+                                self.asteroids[j].ay = 0
                             # Start explosion of parent asteroid
                             self.asteroids[j].exp = 1
-                            self.asteroids[j].tumble = 0
-                            self.asteroids[j].ax = 0
-                            self.asteroids[j].ay = 0
                             if self.debug:
                                 # Erase hitbox as asteroid is destroyed
                                 self._draw_circle(self.asteroids[j].x, self.asteroids[j].y, self.asteroids[j].coll, self.asteroids[j].back_colour)
@@ -1475,7 +1478,7 @@ class AsteroidsGame:
             # Check need to add rocks every x seconds
             if self.display.ticks_diff(self.display.ticks_ms(), self.last_payload_count_tick) > 5000:
                 self.total_rock_payload = self._calc_total_rock_payload()
-                if self.addingRocks == False and self.total_rock_payload < self.peak_rock_payload // 2:
+                if self.addingRocks == False and self.total_rock_payload < max(self.peak_rock_payload // 2,1):
                     # Half peak rock payload reached, so set flag to start adding rocks
                     self.addingRocks = True
                     # Increase peak payload by one rocks worth (MAYBE TOO MUCH?!)
