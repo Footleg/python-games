@@ -142,6 +142,9 @@ class AsteroidsGame:
         self.SCALE       = int(1000)
         self.MAX_X = self.MAXSCREEN_X * self.SCALE # Calc. once as used a lot
         self.MAX_Y = self.MAXSCREEN_Y * self.SCALE # Calc. once as used a lot
+        self.MIN_X = 2 * self.MAX_X // 100 # 2 percent of screen width
+        self.MIN_Y = 2 * self.MAX_Y // 100 # 2 percent of screen height
+
         self.SCREEN_RADIUS = self.MAX_X // 2
         self.SCREEN_RADIUS_SQRD = self.SCREEN_RADIUS**2
         if self.display.circular:
@@ -579,11 +582,27 @@ class AsteroidsGame:
         obj.calc_coll(self.hitbox_scale)
         obj.tumble = rotn[randint(0, 5)]
         obj.exp = 0
-        obj.ax = randint(-40, 40) * 40
-        obj.ay = randint(-40, 40) * 40
+        while abs(obj.ax) + abs(obj.ay) < 120:
+            obj.ax = randint(-40, 40) * 40
+            obj.ay = randint(-40, 40) * 40
         while sqrt(obj.ax**2 + obj.ay**2) < 160:
             obj.ax *= 2
             obj.ay *= 2
+        # Ensure motion is into screen, not along edge
+        if obj.x < self.MIN_X or obj.x > self.MAX_X - self.MIN_X:
+            # Near left or right screen edge
+            if abs(obj.ax) < abs(obj.ay):
+                # Swap x and y velocity so movement is not along screen edge
+                acc = obj.ax
+                obj.ax = obj.ay
+                obj.ay = acc 
+        elif obj.y < self.MIN_Y or obj.y > self.MAX_Y - self.MIN_Y:
+            # Near top or bottom screen edge
+            if abs(obj.ay) < abs(obj.ax):
+                # Swap x and y velocity so movement is not along screen edge
+                acc = obj.ax
+                obj.ax = obj.ay
+                obj.ay = acc 
 
         return obj.size
     
@@ -812,8 +831,8 @@ class AsteroidsGame:
         
         # Recalculate coordinates of all points in the vector for object position, rotation, scale and explode state
         if explode:
-            degBase1 = obj.deg + (obj.size * obj.exp // 6000)
-            degBase2 = obj.deg - (obj.size * obj.exp // 6000)
+            degBase1 = obj.deg + (26 * obj.exp // 30)
+            degBase2 = obj.deg - (26 * obj.exp // 30)
             # Set how fast the object parts appear to fly apart
             obj.size += obj.size // 50
         else:
@@ -1052,7 +1071,7 @@ class AsteroidsGame:
                             if self.asteroids[j].size > self.SCALE + 1:
                                 self._split_asteroid(self.asteroids, j)
                                 # Shink and stop asteroid for it's disintegration as it splits
-                                self.asteroids[j].size -= 3 * self.SCALE // 2
+                                self.asteroids[j].size = 4 * self.asteroids[j].size // 10
                                 self.asteroids[j].tumble = 0
                                 self.asteroids[j].ax = 0
                                 self.asteroids[j].ay = 0
