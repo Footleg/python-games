@@ -65,7 +65,7 @@
     DONE: Replace all text use with vector glyphs
     DONE: Ship should fragment into more pieces when it is hit.
    FIXED: Smallest asteroids are taken out of play before explosion animation.
-    TODO: Ship rotation should not stop unless reverse thrust applied. Just slow to smallest amount.
+    DONE: Ship rotation should not stop unless reverse thrust applied. Just slow to smallest amount.
     TODO: Asteroids should shove ship when destroying it, so break up has momentum from collision.
     TODO: Randomise the addition of new rocks so sometimes 2 smaller rocks spawn in place of one larger.
     TODO: Allow max rock size up to 10, but increment the max as a level difficultly as the game progresses.
@@ -80,6 +80,7 @@
     TODO: Missiles have ship velocity added to them, which means you can create 
           stationary missiles when flying pointing backwards. These need to eventually expire.
     TODO: Add special weapons. Massive promity pulse and cluster bombs.
+    TODO: Add multi-player support.
 
     BUGS:
     BUG: Ship can start game with rotational momentum from previous game.
@@ -778,13 +779,9 @@ class AsteroidsGame:
                 self.ship.tumble = -self.max_ship_tumble
             if self.debug:
                 print(f"Ship tumble capped: ({was:.2f}) {self.ship.tumble:.2f}")
-        elif abs(self.ship.tumble) > self.adj_spin_power / 8:
-            # was = self.ship.tumble
+        elif abs(self.ship.tumble) > self.adj_spin_power * 4:
+            # Gradually slow ship spin until a minimum residual rotation remains
             self.ship.tumble = self.ship.tumble * 0.98**(25 / self.fps)
-            # if self.debug:
-            #     print(f"Ship tumble: ({was:.2f}) {self.ship.tumble:.2f}")
-        else:
-            self.ship.tumble = 0
         
     def _move_object(self, obj, explode):
         """Move and update object state."""
@@ -1070,7 +1067,7 @@ class AsteroidsGame:
                             self.score += scoring[self.asteroids[j].size // self.SCALE]
                             if self.asteroids[j].size > self.SCALE + 1:
                                 self._split_asteroid(self.asteroids, j)
-                                # Shink and stop asteroid for it's disintegration as it splits
+                                # Shrink and stop asteroid for it's disintegration as it splits
                                 self.asteroids[j].size = 4 * self.asteroids[j].size // 10
                                 self.asteroids[j].tumble = 0
                                 self.asteroids[j].ax = 0
@@ -1085,10 +1082,10 @@ class AsteroidsGame:
                     # Test ship for collision with missile
                     impact = self._check_object_collision(self.bullets[i],self.ship)
                     if impact:
-                        # Ship missile collision, erase missle
+                        # Ship missile collision, erase missile
                         self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
                         self.bullets[i].active = False
-                        # Explode ship and set flag fro self inflicted
+                        # Explode ship and set flag for self inflicted
                         self._explode_ship()
                         self.ship.self_destruct = True
             else:
