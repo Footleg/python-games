@@ -45,6 +45,9 @@
    FIXED: Hitboxes are square. Change to object centre distance basis.
    FIXED: Ship to asteroid collisions use only centre point of ship, so parts of ship can pass 
           through asteroids.
+   FIXED: Smallest asteroids are taken out of play before explosion animation.
+   FIXED: Ship can start game with rotational momentum from previous game.
+   FIXED: If you manage to shoot all the rocks, no new rocks spawn.
     DONE: Replace red ship with bubble shield for protection. Make it possible to activate in game.
     DONE: Asteroids can overlap when they split. Make them deflect off each other.
     DONE: Make movement speed time based so not affected by frame rate.
@@ -64,7 +67,6 @@
     DONE: Add high scores saving.
     DONE: Replace all text use with vector glyphs
     DONE: Ship should fragment into more pieces when it is hit.
-   FIXED: Smallest asteroids are taken out of play before explosion animation.
     DONE: Ship rotation should not stop unless reverse thrust applied. Just slow to smallest amount.
     DONE: Asteroids should slow ship when destroying it, so break up has reduced momentum from collision.
     TODO: Randomise the addition of new rocks so sometimes 2 smaller rocks spawn in place of one larger.
@@ -84,9 +86,8 @@
 
     BUGS:
     BUG: Ship can get stuck on asteroid in centre when respawned in. Need to detect this and move them away from each other.
-   FIXED: Ship can start game with rotational momentum from previous game.
+    BUG: Asteroids gain too much momentum on splitting. Especially the small ones.
     BUG: Missiles live after the game restarts if on screen from last game.
-   FIXED: If you manage to shoot all the rocks, no new rocks spawn.
     BUG: Ship is a bit too large on 240 x 240
 """ 
 from math import sin,cos,radians,sqrt,floor
@@ -1203,6 +1204,7 @@ class AsteroidsGame:
                             rd = primary.coll + other.coll
                             sep_x = other.x - primary.x
                             sep_y = other.y - primary.y
+                            sep = 0
                             while case < 4 and collision == False:
                                 sep = 0.0
                                 sep_x = other.x - primary.x
@@ -1249,19 +1251,19 @@ class AsteroidsGame:
 
                             if collision:
                                 # Collision detected
-                                ax = sep_x
-                                ay = sep_y
+                                ax = 1000 * sep_x / sep
+                                ay = 1000 * sep_y / sep
+                                pre_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
 
                                 # Asteroid to ship collision
                                 if i+1 == j:
-                                    astDiv =  10000
-                                    shipDiv = 12000           
-                                    pre_power = sqrt((primary.ax // 4)**2 + (primary.ay // 4)**2) + sqrt(other.ax**2 + other.ay**2)
+                                    secDiv =  150
+                                    primDiv = 1500
                                     # Extend shield time if on when a ship collision occurs
                                     if self.ship.shields_on:
-                                        self._shields_up()
                                         # Transfer rotational force from asteroid to ship
                                         self.ship.tumble -= primary.tumble * primary.coll // 1600
+                                        self._shields_up()
                                     else:
                                         shipCollision = True
                                         # Transfer smaller rotational force from asteroid to ship as it is disintegrating
@@ -1270,30 +1272,25 @@ class AsteroidsGame:
                                         other.ax //= 2
                                         other.ay //= 2
                                 else:
-                                    astDiv = 1000
-                                    shipDiv = 4000
-                                    pre_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
+                                    secDiv = 1000
+                                    primDiv = 1000
 
                                 if i+1 != j or self.ship.shields_on:
                                     # Apply momentum from each object to the other on collision (if not ship crashing)
-                                    primary.ax -= ax * other.coll // shipDiv
-                                    primary.ay -= ay * other.coll // shipDiv
-                                    other.ax += ax * primary.coll // astDiv
-                                    other.ay += ay * primary.coll // astDiv
+                                    primary.ax -= int(ax * other.coll / primDiv)
+                                    primary.ay -= int(ay * other.coll / primDiv)
+                                    other.ax += int(ax * primary.coll / secDiv)
+                                    other.ay += int(ay * primary.coll / secDiv)
 
-                                    if i+1 == j:
-                                        # Adjust for speed of asteroids over ship
-                                        post_power = sqrt((primary.ax * self.asteroid_count // 4)**2 + (primary.ay * self.asteroid_count // 4)**2) + sqrt(other.ax**2 + other.ay**2)
-                                    else:
-                                        post_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
 
-                                    # Adjust overall power if it was not the same as both the collision
+                                    # Adjust overall power if it was not the same as before the collision
+                                    post_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
                                     if post_power > 0.0:
-                                        scale = int(1000000 * pre_power / post_power)
-                                        primary.ax = primary.ax * scale // 1000000
-                                        primary.ay = primary.ay * scale // 1000000
-                                        other.ax = other.ax * scale // 1000000
-                                        other.ay = other.ay * scale // 1000000
+                                        scale = pre_power / post_power
+                                        primary.ax = int(primary.ax * scale)
+                                        primary.ay = int(primary.ay * scale)
+                                        other.ax = int(other.ax * scale)
+                                        other.ay = int(other.ay * scale)
 
                 self._update_object(self.asteroids[i], (self.asteroids[i].exp > 0), self.debug)
                 
