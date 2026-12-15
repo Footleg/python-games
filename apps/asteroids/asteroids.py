@@ -206,6 +206,7 @@ class AsteroidsGame:
         self.title_sequence_stage = 0
         self.highscore_just_confirmed = False
         self.score = 0
+        self.level = 0
         self.addingRocks = True
 
         # Single objects
@@ -215,7 +216,7 @@ class AsteroidsGame:
         shipSize = 3 * self.SCALE // 2
         self.shipTemplate = Vector_Object(Obj_Types.SHIP, shipGlyph, 0, self.MAX_X // 2, self.MAX_Y // 2, shipSize, self.display.green, self.display.black)
         self.shipCrashTemplate = Vector_Object(Obj_Types.SHIP, shipGlyphCrash, 0, 0, 0, shipSize, self.display.white, self.display.black)
-        self.shipTemplate.coll = self.shipTemplate.size * 7 # Sets size of unshielded ship collision boundary
+        self.shipTemplate.coll = self.shipTemplate.size * 6 # Sets size of unshielded ship collision boundary
         self.shipTemplate.lives = self.initial_lives
         self.ship = self.shipTemplate.clone()
         self.shield_was_on = False
@@ -515,6 +516,7 @@ class AsteroidsGame:
     def _reset_game(self):
         """Reset the game state"""
         self.score = 0
+        self.level = 1
         self.ship.lives = self.initial_lives
         self.peak_rock_payload = 0
         self.num_asteroids = self.initial_asteroids    # number of asteroids to start level
@@ -861,9 +863,9 @@ class AsteroidsGame:
         deg = int(self.ship.deg)
         self.ship.ax = self.ship.ax + self.icos[deg] // 150
         self.ship.ay = self.ship.ay + self.isin[deg] // 150
-        self._init_exhaust()
+        self._init_exhaust(False)
     
-    def _init_exhaust(self):
+    def _init_exhaust(self, explode):
         """Initialize exhaust particles."""
         if (self.fps > 20 
             or (self.fps > 18 and self.active_exhaust < 20) 
@@ -879,19 +881,29 @@ class AsteroidsGame:
                 if self.exhausty[i].active == False:
                     self.exhausty[i].active = True
                     self.exhausty[i + 1].active = True
-                    self.exhausty[i].x = self.ship.pt[2].x
-                    self.exhausty[i].y = self.ship.pt[2].y
-                    self.exhausty[i + 1].x = self.ship.pt[6].x
-                    self.exhausty[i + 1].y = self.ship.pt[6].y
-                    if self.ship.deg > 179:
-                        deg = int(self.ship.deg) - 180
+                    if explode:
+                        self.exhausty[i].x = self.ship.x
+                        self.exhausty[i].y = self.ship.y
+                        self.exhausty[i + 1].x = self.ship.x
+                        self.exhausty[i + 1].y = self.ship.y
+                        self.exhausty[i].ax = self.ship.ax + self.icos[randint(-180, 179)] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i].ay = self.ship.ay + self.isin[randint(-180, 179)] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i + 1].ax = self.ship.ax + self.icos[randint(-180, 179)] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i + 1].ay = self.ship.ay + self.isin[randint(-180, 179)] // 10 * 1 + randint(-10, 10) * 10
                     else:
-                        deg = int(self.ship.deg) + 180
-                    self.exhausty[i].ax = self.ship.ax + self.icos[deg] // 10 * 1 + randint(-10, 10) * 10
-                    self.exhausty[i].ay = self.ship.ay + self.isin[deg] // 10 * 1 + randint(-10, 10) * 10
-                    self.exhausty[i + 1].ax = self.ship.ax + self.icos[deg] // 10 * 1 + randint(-10, 10) * 10
-                    self.exhausty[i + 1].ay = self.ship.ay + self.isin[deg] // 10 * 1 + randint(-10, 10) * 10
-                    return
+                        self.exhausty[i].x = self.ship.pt[2].x
+                        self.exhausty[i].y = self.ship.pt[2].y
+                        self.exhausty[i + 1].x = self.ship.pt[6].x
+                        self.exhausty[i + 1].y = self.ship.pt[6].y
+                        if self.ship.deg > 179:
+                            deg = int(self.ship.deg) - 180
+                        else:
+                            deg = int(self.ship.deg) + 180
+                        self.exhausty[i].ax = self.ship.ax + self.icos[deg] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i].ay = self.ship.ay + self.isin[deg] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i + 1].ax = self.ship.ax + self.icos[deg] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i + 1].ay = self.ship.ay + self.isin[deg] // 10 * 1 + randint(-10, 10) * 10
+                        return
     
     def _show_exhaust(self):
         """Show exhaust particles."""
@@ -1112,6 +1124,8 @@ class AsteroidsGame:
         # Erase old ship
         ship.colour = ship.back_colour
         self._update_object(ship, False, self.debug)
+        # Activate exhaust particles as explosion
+        self._init_exhaust(True)
 
     def _check_object_collision(self, objPoint, objPerimeter):
         """ Tests for collision between a point and the perimeter of an object.
@@ -1486,6 +1500,8 @@ class AsteroidsGame:
         """Update and render the game. Call this every frame."""
         if self.game_mode == GAME_MODE.PLAY:
             self._show_score(1)    # Redraw score first as it blanks the area behind each digit
+            self.display.fill_rect(0, 0, self.display.fontWidth * 6, self.display.fontHeight + 4, self.backcolour)
+            self.display.text(f"Lvl:{self.level}", 6, 2, self.display.blue)
             self._move_asteroids() # This resets asteroid_count to number active as it changes during game   
             self._ship_condition() # Animates ship explosion, ends life and resets if fully exploded
             self._update_object(self.ship, self.ship.exp > 0)
@@ -1503,6 +1519,7 @@ class AsteroidsGame:
                 if self.addingRocks == False and self.total_rock_payload < max(self.peak_rock_payload // 2,1):
                     # Half peak rock payload reached, so set flag to start adding rocks
                     self.addingRocks = True
+                    self.level += 1
                     # Increase peak payload by one rocks worth (MAYBE TOO MUCH?!)
                     self.peak_rock_payload += (2 ** self.asteroid_max_size) // 2
 
