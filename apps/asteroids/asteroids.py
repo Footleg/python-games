@@ -195,7 +195,7 @@ class AsteroidsGame:
         self.debug = False
         self.hitbox_scale = 0.98 # 1.0 is exact mean object size
         self.initial_lives = 3 # Initial number of lives
-        self.speed_cap = 600
+        self.speed_cap = 400
         self.max_ship_tumble = 250
         self.ship_spin_power = 1.8  # Amount of rotational trust given to the ship per 1/25th of a second
         self.adj_spin_power = self.ship_spin_power
@@ -528,6 +528,15 @@ class AsteroidsGame:
             self.title_fps = self._fps_tracked // self._title_frm_count
             if self.title_fps > 22 and self.display.circular == False:
                 self.wrap = True
+            if self.title_fps > 25:
+                exhaustParticles = 100
+                self.exhaustLife = 46
+            else:
+                exhaustParticles = 50
+                self.exhaustLife = 31
+            for i in range(0, exhaustParticles):
+                self.exhausty.append(Point())
+
 
         # Set up letter A from GAMEOVER to act as a lives indicator
         if self.display.width < 350:
@@ -633,8 +642,6 @@ class AsteroidsGame:
         """Create explosion particle pool one time."""
         for i in range(0, self.MAXSCREEN_X // 3):
             self.expPnts.append(Point())
-        for i in range(0, 50):
-            self.exhausty.append(Point())
     
     def _draw_line(self, x1, y1, x2, y2, colour):
         """Draw a line, scaled to screen co-ordinates."""
@@ -886,10 +893,12 @@ class AsteroidsGame:
                         self.exhausty[i].y = self.ship.y
                         self.exhausty[i + 1].x = self.ship.x
                         self.exhausty[i + 1].y = self.ship.y
-                        self.exhausty[i].ax = self.ship.ax + self.icos[randint(-180, 179)] // 10 * 1 + randint(-10, 10) * 10
-                        self.exhausty[i].ay = self.ship.ay + self.isin[randint(-180, 179)] // 10 * 1 + randint(-10, 10) * 10
-                        self.exhausty[i + 1].ax = self.ship.ax + self.icos[randint(-180, 179)] // 10 * 1 + randint(-10, 10) * 10
-                        self.exhausty[i + 1].ay = self.ship.ay + self.isin[randint(-180, 179)] // 10 * 1 + randint(-10, 10) * 10
+                        deg1 = randint(-180, 179)
+                        deg2 = randint(-180, 179)
+                        self.exhausty[i].ax = self.ship.ax + self.icos[deg1] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i].ay = self.ship.ay + self.isin[deg1] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i + 1].ax = self.ship.ax + self.icos[deg2] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i + 1].ay = self.ship.ay + self.isin[deg2] // 10 * 1 + randint(-10, 10) * 10
                     else:
                         self.exhausty[i].x = self.ship.pt[2].x
                         self.exhausty[i].y = self.ship.pt[2].y
@@ -912,7 +921,7 @@ class AsteroidsGame:
             if i.active == True:
                 i.exp += 1
                 self._draw_point(i.x, i.y, self.display.black)
-                if i.exp > 31:
+                if i.exp > self.exhaustLife:
                     i.active = False
                     i.exp = 0
                 else:
@@ -1189,7 +1198,7 @@ class AsteroidsGame:
 
         return impact
 
-    def _move_asteroids(self):
+    def _move_collide(self):
         """Move asteroids and check collisions with ship, including over screen edge wrapping."""
         self.asteroid_count = 0
         shipCollision = False
@@ -1271,7 +1280,7 @@ class AsteroidsGame:
 
                                 # Asteroid to ship collision
                                 if i+1 == j:
-                                    secDiv =  150
+                                    secDiv =  200
                                     primDiv = 1500
                                     # Extend shield time if on when a ship collision occurs
                                     if self.ship.shields_on:
@@ -1502,7 +1511,7 @@ class AsteroidsGame:
             self._show_score(1)    # Redraw score first as it blanks the area behind each digit
             self.display.fill_rect(0, 0, self.display.fontWidth * 6, self.display.fontHeight + 4, self.backcolour)
             self.display.text(f"Lvl:{self.level}", 6, 2, self.display.blue)
-            self._move_asteroids() # This resets asteroid_count to number active as it changes during game   
+            self._move_collide() # This resets asteroid_count to number active as it changes during game   
             self._ship_condition() # Animates ship explosion, ends life and resets if fully exploded
             self._update_object(self.ship, self.ship.exp > 0)
             self._move_miss_new()
