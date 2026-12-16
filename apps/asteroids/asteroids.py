@@ -48,6 +48,7 @@
    FIXED: Smallest asteroids are taken out of play before explosion animation.
    FIXED: Ship can start game with rotational momentum from previous game.
    FIXED: If you manage to shoot all the rocks, no new rocks spawn.
+   FIXED: Asteroids gain too much momentum on splitting. Especially the small ones.
     DONE: Replace red ship with bubble shield for protection. Make it possible to activate in game.
     DONE: Asteroids can overlap when they split. Make them deflect off each other.
     DONE: Make movement speed time based so not affected by frame rate.
@@ -69,11 +70,11 @@
     DONE: Ship should fragment into more pieces when it is hit.
     DONE: Ship rotation should not stop unless reverse thrust applied. Just slow to smallest amount.
     DONE: Asteroids should slow ship when destroying it, so break up has reduced momentum from collision.
+    DONE: Make missiles larger 2x2 pixels on higher resolution screens.
     TODO: Randomise the addition of new rocks so sometimes 2 smaller rocks spawn in place of one larger.
     TODO: Allow max rock size up to 10, but increment the max as a level difficultly as the game progresses.
     TODO: Rarely spawn a super large rock (based on screen size).
     TODO: Require larger rocks to take multiple hits to split them. Base points on hits and splits.
-    TODO: Make missiles larger 2x2 pixels on higher resolution screens.
     TODO: Titles very slow on Presto. Speed up on slower boards and get to high score entry faster.
     TODO: Add flying saucer which shoots towards ship position. These bullets should also hit rocks, but 
           not increment the score. This will force player to move.
@@ -86,12 +87,11 @@
 
     BUGS:
     BUG: Ship can get stuck on asteroid in centre when respawned in. Need to detect this and move them away from each other.
-    BUG: Asteroids gain too much momentum on splitting. Especially the small ones.
     BUG: Missiles live after the game restarts if on screen from last game.
     BUG: Ship is a bit too large on 240 x 240
 """ 
 from math import sin,cos,radians,sqrt,floor
-from random import randint
+from random import random,randint,betavariate
 import array
 
 try:
@@ -185,8 +185,9 @@ class AsteroidsGame:
         self._title_frm_count = 0
         self._fps_tracked = 0
         self.title_fps = 0
-        self.fps = 25                # Controls game animations so initialise to target fps
-        
+        self.fps = 25                
+        self.fpsComp = 1.0  # Controls game animations so initialise to target fps
+
         # Game parameters affecting difficulty. Some depend on screen area
         self.asteroid_max_size = min(7, int(((hardware.width * hardware.height)**0.25 / 4.2)))
         self.initial_asteroids = max(1,int(((hardware.width * hardware.height)**0.5 / 300)))
@@ -195,7 +196,8 @@ class AsteroidsGame:
         self.debug = False
         self.hitbox_scale = 0.98 # 1.0 is exact mean object size
         self.initial_lives = 3 # Initial number of lives
-        self.speed_cap = 400
+        self.max_asteroid_speed = 4800 # maximum speed of the smallest rock. Larger are proportionately slower
+        self.max_split_power = 6400 # Maximum random energy added to asteroids when split
         self.max_ship_tumble = 250
         self.ship_spin_power = 1.8  # Amount of rotational trust given to the ship per 1/25th of a second
         self.adj_spin_power = self.ship_spin_power
@@ -596,12 +598,11 @@ class AsteroidsGame:
         obj.calc_coll(self.hitbox_scale)
         obj.tumble = rotn[randint(0, 5)]
         obj.exp = 0
+        # Set random speed with minimum threshold
         while abs(obj.ax) + abs(obj.ay) < 120:
-            obj.ax = randint(-40, 40) * 40
-            obj.ay = randint(-40, 40) * 40
-        while sqrt(obj.ax**2 + obj.ay**2) < 160:
-            obj.ax *= 2
-            obj.ay *= 2
+            obj.ax = randint(-400, 400)
+            obj.ay = randint(-400, 400)
+        self._cap_max_object_velocity(obj)
         # Ensure motion is into screen, not along edge
         if obj.x < self.MIN_X or obj.x > self.MAX_X - self.MIN_X:
             # Near left or right screen edge
@@ -802,13 +803,8 @@ class AsteroidsGame:
         """Move and update object state."""
         if not obj.active:
             return
-        if obj.type == Obj_Types.ASTEROID:
-            # Asteroid speed increment increases with number of asteroids on screen
-            obj.x += obj.ax * 25 * self.asteroid_count // (4 * self.fps)
-            obj.y += obj.ay * 25 * self.asteroid_count // (4 * self.fps)
-        else:
-            obj.x += obj.ax * 25 // self.fps
-            obj.y += obj.ay * 25 // self.fps
+        obj.x += int(obj.ax * self.fpsComp)
+        obj.y += int(obj.ay * self.fpsComp)
 
         # Wrap in Y the same for any screen shape
         if obj.y > self.MAX_Y:
@@ -835,7 +831,7 @@ class AsteroidsGame:
             if obj.type == Obj_Types.SHIP:
                 obj.deg += int(obj.tumble * 6 / self.fps) # Ship spins slower than asteroids for same tumble level
             else:
-                obj.deg += obj.tumble * 25 // self.fps
+                obj.deg += int(obj.tumble * self.fpsComp)
             while obj.deg > 359:
                 obj.deg -= 360
             while obj.deg < 0:
@@ -994,8 +990,12 @@ class AsteroidsGame:
         """Spawns two smaller asteroids from an existing one."""
         parent = objs[last]
         count = 0
-        ax_inc = randint(-40, 40) * 8
-        ay_inc = randint(-40, 40) * 8
+        ax_inc = int(self.max_split_power * betavariate(1, 4))
+        if random() > 0.5:
+            ax_inc = -ax_inc
+        ay_inc = int(self.max_split_power * betavariate(1, 4))
+        if random() > 0.5:
+            ay_inc = -ay_inc
         while sqrt(ax_inc**2 + ay_inc**2) < 80:
             ax_inc *= 2
             ay_inc *= 2
@@ -1011,6 +1011,10 @@ class AsteroidsGame:
                 objs[i].active = True
                 objs[i].x = parent.x + randint(-2000, 2000) * 5
                 objs[i].y = parent.y + randint(-2000, 2000) * 5
+                objs[i].size = parent.size - self.SCALE
+                objs[i].tumble = rotn[randint(0, 5)]
+                objs[i].calc_coll(self.hitbox_scale)
+                objs[i].exp = 0
                 # Set speed from parent asteroid plus a random increment
                 if count == 1:
                     objs[i].ax = parent.ax + ax_inc
@@ -1018,17 +1022,18 @@ class AsteroidsGame:
                 else:
                     objs[i].ax = parent.ax - ax_inc
                     objs[i].ay = parent.ay - ay_inc
-                # Cap the maximum speed
-                while sqrt(objs[i].ax**2 + objs[i].ay**2) > self.speed_cap:
-                    objs[i].ax //= 2
-                    objs[i].ay //= 2
-                objs[i].size = parent.size - self.SCALE
-                objs[i].tumble = rotn[randint(0, 5)]
-                objs[i].calc_coll(self.hitbox_scale)
-                objs[i].exp = 0
+                self._cap_max_object_velocity(objs[i])
                 if count > 1:
                     return
-    
+
+    def _cap_max_object_velocity(self,obj):
+        # Cap the maximum speed
+        if self.debug and (obj.ax**2 + obj.ay**2) > (self.max_asteroid_speed * self.SCALE // (obj.size-1))**2:
+            print(f"Rock size {obj.size//self.SCALE} vel:{sqrt(obj.ax**2 + obj.ay**2):.2f}, cap:{self.max_asteroid_speed * self.SCALE // (obj.size-1)}")
+        while (obj.ax**2 + obj.ay**2) > (self.max_asteroid_speed * self.SCALE // (obj.size-1))**2:
+            obj.ax //= 2
+            obj.ay //= 2
+
     def _new_asteroid(self, objs):
         """Spawn a new asteroid from outer space."""
         for i in range(len(objs)):
@@ -1071,15 +1076,23 @@ class AsteroidsGame:
                 # Active bullet is within screen playing area.
                 # Erase it
                 self._draw_point(self.bullets[i].x, self.bullets[i].y, self.display.black)
+                if self.MAXSCREEN_X > 1200:
+                    self._draw_point(self.bullets[i].x+1, self.bullets[i].y, self.display.black)
+                    self._draw_point(self.bullets[i].x, self.bullets[i].y+1, self.display.black)
+                    self._draw_point(self.bullets[i].x+1, self.bullets[i].y+1, self.display.black)
                 # Move it
-                self.bullets[i].x = self.bullets[i].x + self.bullets[i].ax * 25 // self.fps
-                self.bullets[i].y = self.bullets[i].y + self.bullets[i].ay * 25 // self.fps
+                self.bullets[i].x += int(self.bullets[i].ax * self.fpsComp)
+                self.bullets[i].y += int(self.bullets[i].ay * self.fpsComp)
                 # Draw it randomly in red or white
                 if randint(0, 1):
                     c = self.red_shades[31]
                 else:
                     c = self.display.white
                 self._draw_point(self.bullets[i].x, self.bullets[i].y, c)
+                if self.MAXSCREEN_X > 1200:
+                    self._draw_point(self.bullets[i].x+1, self.bullets[i].y, c)
+                    self._draw_point(self.bullets[i].x, self.bullets[i].y+1, c)
+                    self._draw_point(self.bullets[i].x+1, self.bullets[i].y+1, c)
                 # Check asteroids for collision with bullet
                 for j in range(0, len(self.asteroids)):
                     if (self.asteroids[j].active and self.bullets[i].active and
@@ -1274,16 +1287,23 @@ class AsteroidsGame:
 
                             if collision:
                                 # Collision detected
+                                overlap = (primary.size + other.size) / (2 * sep)
                                 ax = 1000 * sep_x / sep
                                 ay = 1000 * sep_y / sep
-                                pre_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
+                                if self.debug:
+                                    print(f"sep:{sep:.1f}, overlap:{overlap:.4f}, velP:{sqrt(primary.ax**2 + primary.ay**2):.1f}, velO:{sqrt(other.ax**2 + other.ay**2):.1f}")
+                                # Slightly inflate pre_power calculated value based on amount of overlap, so objects with more 
+                                # overlap are pushed apart with more force, preventing clustering
+                                pre_power = (sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)) * (1+overlap/32)
 
                                 # Asteroid to ship collision
                                 if i+1 == j:
-                                    secDiv =  200
-                                    primDiv = 1500
+                                    secDiv =  600 # The larger this value the more velocity the ship gives asteroids it collides with
+                                    primDiv = 1000
                                     # Extend shield time if on when a ship collision occurs
                                     if self.ship.shields_on:
+                                        if self.debug:
+                                            print(f"Pre-collision  (ax-ay-vel),Ship,{self.ship.ax},{self.ship.ay},{sqrt(self.ship.ax**2 + self.ship.ay**2):.2f},Rock,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f}")
                                         # Transfer rotational force from asteroid to ship
                                         self.ship.tumble -= primary.tumble * primary.coll // 1600
                                         self._shields_up()
@@ -1297,6 +1317,8 @@ class AsteroidsGame:
                                 else:
                                     secDiv = 1000
                                     primDiv = 1000
+                                    if self.debug:
+                                        print(f"Pre-collision  (ax-ay-vel),Prim,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f},Othr,{other.ax},{other.ay},{sqrt(other.ax**2 + other.ay**2):.2f}")
 
                                 if i+1 != j or self.ship.shields_on:
                                     # Apply momentum from each object to the other on collision (if not ship crashing)
@@ -1314,6 +1336,11 @@ class AsteroidsGame:
                                         primary.ay = int(primary.ay * scale)
                                         other.ax = int(other.ax * scale)
                                         other.ay = int(other.ay * scale)
+                                    if self.debug:
+                                        if i+1 == j:
+                                            print(f"Post-collision (ax-ay-vel),Ship,{self.ship.ax},{self.ship.ay},{sqrt(self.ship.ax**2 + self.ship.ay**2):.2f},Rock,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f}")
+                                        else:
+                                            print(f"Post-collision (ax-ay-vel),Prim,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f},Othr,{other.ax},{other.ay},{sqrt(other.ax**2 + other.ay**2):.2f}")
 
                 self._update_object(self.asteroids[i], (self.asteroids[i].exp > 0), self.debug)
                 
@@ -1549,6 +1576,7 @@ class AsteroidsGame:
                 self.shield_off_tick = self.display.ticks_us()
 
             self.fps = self._calc_fps()
+            self.fpsComp = 25 / self.fps
             self._buttons(self.fps)
         else:
             self.fps = self._calc_fps()
