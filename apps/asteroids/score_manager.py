@@ -48,6 +48,11 @@ class Scores:
         self.KEY_START = hardware.KEY_START
         self.KEY_FIRE = hardware.KEY_FIRE
         self.KEY_RUN = hardware.KEY_RUN
+        self.alphanumeric_keys = {}
+        for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789":
+            key = getattr(hardware, f"KEY_{char}", None)
+            if key is not None:
+                self.alphanumeric_keys[key] = char
 
         self.score_id = str(score_id)
         self.edit = False
@@ -98,6 +103,7 @@ class Scores:
         # Initialise high score table data
         self.highscore_edit_idx = 0
         self.char_edit_idx = 0
+        self.nextLetter = False
         self.high_scores = []
         self.high_score_names = []
         self.defaultName = []
@@ -120,6 +126,13 @@ class Scores:
             # Already editing, render score editor
             self._draw_text_line(self.highscore_edit_idx, yPos*self.SCALE, self.display.white)
             didEdit = False
+            if self.nextLetter:
+                # Move editing position one character to the right
+                self.char_edit_idx += 1
+                self.nextLetter = False # Reset flag
+                if self.char_edit_idx >= self.name_length:
+                    self.char_edit_idx = 0
+
             ticksSinceEdit = self.display.ticks_diff(self.display.ticks_us(), self.last_edit_tick)
             # Check for keyboard inputs
             if self.display.is_key_held(self.KEY_START):
@@ -159,14 +172,23 @@ class Scores:
                         self.char_edit_idx = self.name_length - 1
                     didEdit = True
             else:
-                # No edit keys held, so set last edit tick to allow another key press immediately
-                self.last_edit_tick = self.display.ticks_us() - 200_000
-                self.keys_up_since_tick = self.display.ticks_us()
-                if self.commitScore:
-                    editingDone = True
-                    self.defaultName = self.high_score_names[self.highscore_edit_idx]
-                    self.save_high_scores(self.score_id)
-                    self.edit = False
+                # Check for any other key held
+                key = self.display.get_held_key()
+                if key:
+                    char = self.alphanumeric_keys.get(key)
+                    if char is not None and ticksSinceEdit > 250_000:
+                        self.high_score_names[self.highscore_edit_idx][self.char_edit_idx] = self.all_glyphs_list.index(char)
+                        didEdit = True
+                        self.nextLetter = True # Flag to move edit position after next drawing call
+                else:
+                    # No keys held, so set last edit tick to allow another key press immediately
+                    self.last_edit_tick = self.display.ticks_us() - 250_000
+                    self.keys_up_since_tick = self.display.ticks_us()
+                    if self.commitScore:
+                        editingDone = True
+                        self.defaultName = self.high_score_names[self.highscore_edit_idx]
+                        self.save_high_scores(self.score_id)
+                        self.edit = False
 
             if didEdit:
                 self.last_edit_tick = self.display.ticks_us()

@@ -151,6 +151,15 @@ class Hardware_Wrapper:
         button = self.qwstpad.read_buttons()        
         return button[key]
 
+    def get_held_key(self):
+        # Return one currently held key, or None when no key is held
+        buttons = self.qwstpad.read_buttons()
+        for key in (self.KEY_A, self.KEY_B, self.KEY_X, self.KEY_Y,
+                    self.KEY_UP, self.KEY_DOWN, self.KEY_LEFT, self.KEY_RIGHT):
+            if buttons[key]:
+                return key
+        return None
+
     def create_timer(self):
         return Timer()
 

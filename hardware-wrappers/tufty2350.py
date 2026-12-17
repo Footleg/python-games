@@ -122,6 +122,14 @@ class Hardware_Wrapper:
         # Check if a key is currently being held
         return badge.held(key) 
 
+    def get_held_key(self):
+        # Return one currently held key, or None when no key is held
+        for key in (self.KEY_A, self.KEY_B, self.KEY_C,
+                    self.KEY_UP, self.KEY_DOWN, self.KEY_LEFT, self.KEY_RIGHT):
+            if badge.held(key):
+                return key
+        return None
+
     def create_timer(self):
         return Timer()
 
