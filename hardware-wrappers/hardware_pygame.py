@@ -26,6 +26,7 @@ import pygame.freetype
 from time import sleep, time
 import threading
 import json
+from random import betavariate
 
 class Hardware_Wrapper:
     # Methods to wrap timing functions to implement equivalent to MicroPython utime methods
@@ -213,6 +214,10 @@ class Hardware_Wrapper:
         except (OSError, ValueError, TypeError) as e:
             print(f"Failed to save data to file: {e}")
 
+    def betavariate(self, alpha, beta):
+        """Wrap random.betavariate, which is not available in MicroPython so requires a hardware abstraction"""
+        return betavariate(alpha, beta)
+    
 class TIMER:
     # Define timer modes as constants
     ONE_SHOT = 0

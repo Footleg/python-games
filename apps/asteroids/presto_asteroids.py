@@ -1,3 +1,6 @@
+# ICON joystick
+# NAME Asteroids
+# DESC Asteroids but with physics!
 """
 # Wrapper program to run the Asteroids game on the Pimoroni Presto.
 # Place this file in the root of the Presto file system and copy the
@@ -12,7 +15,6 @@
 # This code is released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
 #
 """
-
 from libs.presto2350 import Hardware_Wrapper
 from libs.asteroids import AsteroidsGame
 

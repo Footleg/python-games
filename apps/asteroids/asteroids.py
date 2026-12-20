@@ -89,9 +89,13 @@
     BUG: Ship can get stuck on asteroid in centre when respawned in. Need to detect this and move them away from each other.
     BUG: Missiles live after the game restarts if on screen from last game.
     BUG: Ship is a bit too large on 240 x 240
+    BUG: Collision circles are being wrapped in debug mode when wrapping is not applied due to low frame rates.
+    BUG: On level 2 on Presto I shot all the rocks and it never incremented to level 3.
+         (Possibly a tick roll-over bug which I may have now fixed)
+    BUG: After entering a high score name, an additional letter explosion is triggered. Obvious on slower devices.
 """ 
 from math import sin,cos,radians,sqrt,floor
-from random import random,randint,betavariate
+from random import random,randint
 import array
 
 try:
@@ -556,6 +560,8 @@ class AsteroidsGame:
 
         # Clear screen ready for new game
         self.display.fill(self.display.black)
+
+        self.last_payload_count_tick = self.display.ticks_ms()
     
     def _init_asteroids(self):
         """Create asteroids list one time."""
@@ -990,10 +996,10 @@ class AsteroidsGame:
         """Spawns two smaller asteroids from an existing one."""
         parent = objs[last]
         count = 0
-        ax_inc = int(self.max_split_power * betavariate(1, 4))
+        ax_inc = int(self.max_split_power * self.display.betavariate(1, 4))
         if random() > 0.5:
             ax_inc = -ax_inc
-        ay_inc = int(self.max_split_power * betavariate(1, 4))
+        ay_inc = int(self.max_split_power * self.display.betavariate(1, 4))
         if random() > 0.5:
             ay_inc = -ay_inc
         while sqrt(ax_inc**2 + ay_inc**2) < 80:
@@ -1535,9 +1541,9 @@ class AsteroidsGame:
     def update(self):
         """Update and render the game. Call this every frame."""
         if self.game_mode == GAME_MODE.PLAY:
-            self._show_score(1)    # Redraw score first as it blanks the area behind each digit
             self.display.fill_rect(0, 0, self.display.fontWidth * 6, self.display.fontHeight + 4, self.backcolour)
             self.display.text(f"Lvl:{self.level}", 6, 2, self.display.blue)
+            self._show_score(1)    # Redraw score first as it blanks the area behind each digit
             self._move_collide() # This resets asteroid_count to number active as it changes during game   
             self._ship_condition() # Animates ship explosion, ends life and resets if fully exploded
             self._update_object(self.ship, self.ship.exp > 0)
@@ -1550,7 +1556,7 @@ class AsteroidsGame:
             self.rfire += 1 # Increment frames since last fired counter
 
             # Check need to add rocks every x seconds
-            if self.display.ticks_diff(self.display.ticks_ms(), self.last_payload_count_tick) > 5000:
+            if self.display.ticks_diff(self.display.ticks_ms(), self.last_payload_count_tick) > 5000 or self.display.ticks_ms() < self.last_payload_count_tick:
                 self.total_rock_payload = self._calc_total_rock_payload()
                 if self.addingRocks == False and self.total_rock_payload < max(self.peak_rock_payload // 2,1):
                     # Half peak rock payload reached, so set flag to start adding rocks
