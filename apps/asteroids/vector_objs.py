@@ -48,6 +48,7 @@ class Vector_Object():
             self.self_destruct = False
             self.spin_thrust = 0.0
             self.shields_on = False             # ship can take damage
+            self.shield_pwr = 0
             self.randExpldSpin = []
             for i in range(0, self.pts):
                 self.randExpldSpin.append(randint(-10, 10))
