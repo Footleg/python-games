@@ -34,6 +34,7 @@ class Vector_Object():
         self.scale = 1.0               # scale of obj
         self.coll = self.size          # collision h and w (converted to mean radius using calc_coll later)
         self.exp = 0                   # explode progression
+        self.hits = 0                  # Collision count
         self.pt = []                   # active points
         self.glyph = glyph
         self.pts = len(glyph.rad) * 2  # number of points (double the number of glyph points as converted to lines between them)

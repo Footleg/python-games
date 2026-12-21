@@ -21,6 +21,78 @@
 # This version copyright (C) 2026 Paul Fretwell - aka 'Footleg'
 # 
 # Released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
+
+   FIXED: Prevent ship still being able to fire and thrust while its exploding.
+   FIXED: Exploding ship parts need to continue moving in the direction of the ship.
+   FIXED: Lives markers steal the A from GAME OVER message.
+   FIXED: Scores and Lives are not being displayed. Seem to be drawn and immediately cleared.
+   FIXED: Game Over text is not centred on all screen sizes.
+   FIXED: Thrust kills frame rate on Tufty badge. Limit if fps drops below 20
+   FIXED: Rate of ship slowing needs to be proportional to speed
+   FIXED: Hitbox of asteroids is too small, so ship appears to pass through them.
+   FIXED: Missiles can double hit asteroids, so a big rock splits and the same 
+          missile hits one of the children before being deactivated.
+   FIXED: Objects are not drawn across screen wrap boundaries, so larger rocks
+          suddenly jump from one side of the screen to the other. 
+   FIXED: Calculate total rock payload of game (total asteroids if all broke down to smallest).
+          Introduce a new rock if it falls below a threshold to avoid the almost empty screen
+          as rocks are taken out.
+   FIXED: Wrap object collision detection, so collisions are detected with wrapped
+          portions of asteroids, and wrapped portions can be hit by missiles.
+   FIXED: Measure fps in title sequence to set feature toggles if frame rate below a threshold.
+   FIXED: Increase rock minimum speed on each addition.
+   FIXED: Too many fragmenting asteroids kills fps. Reduce fragments when multiple hits.
+   FIXED: Hitboxes are square. Change to object centre distance basis.
+   FIXED: Ship to asteroid collisions use only centre point of ship, so parts of ship can pass 
+          through asteroids.
+   FIXED: Smallest asteroids are taken out of play before explosion animation.
+   FIXED: Ship can start game with rotational momentum from previous game.
+   FIXED: If you manage to shoot all the rocks, no new rocks spawn.
+   FIXED: Asteroids gain too much momentum on splitting. Especially the small ones.
+   FIXED: After entering a high score name, an additional letter explosion is triggered. Obvious on slower devices.
+    DONE: Replace red ship with bubble shield for protection. Make it possible to activate in game.
+    DONE: Asteroids can overlap when they split. Make them deflect off each other.
+    DONE: Make movement speed time based so not affected by frame rate.
+    DONE: Make shield stay on for a few seconds after the last bounce.
+    DONE: Add shield off period before allowing re-activation.
+    DONE: Splitting of asteroids does not conserve momentum. Needs replimentation.
+    DONE: Use wrapped collision detection for ship both for asteroids collisions and shield bounces.
+    DONE: Ship should be able to shoot itself.
+    DONE: Support circular screen wrapping.
+    DONE: Centre score and set spacing based on font size per hardware device.
+    DONE: Shrink life markers on smaller screens and move to bottom for circular screens.
+    DONE: Missiles travel too far on bigger screens, and are too closely spaced at slower frame rates.
+    DONE: Missiles pass through asteroids in the bottom left screen corner.
+    DONE: Add rotational momentum to ship.
+    DONE: Transfer rotation to ship on collision with asteroids.
+    DONE: Rewrite Vector Glyphs implementation to use dictionary of glyph objects
+    DONE: Add high scores saving.
+    DONE: Replace all text use with vector glyphs
+    DONE: Ship should fragment into more pieces when it is hit.
+    DONE: Ship rotation should not stop unless reverse thrust applied. Just slow to smallest amount.
+    DONE: Asteroids should slow ship when destroying it, so break up has reduced momentum from collision.
+    DONE: Make missiles larger 2x2 pixels on higher resolution screens.
+    TODO: Randomise the addition of new rocks so sometimes 2 smaller rocks spawn in place of one larger.
+    TODO: Allow max rock size up to 10, but increment the max as a level difficultly as the game progresses.
+    TODO: Rarely spawn a super large rock (based on screen size).
+    TODO: Require larger rocks to take multiple hits to split them. Base points on hits and splits.
+    TODO: Titles very slow on Presto. Speed up on slower boards and get to high score entry faster.
+    TODO: Add flying saucer which shoots towards ship position. These bullets should also hit rocks, but 
+          not increment the score. This will force player to move.
+    TODO: Shooting flyling saucer should increment lives.
+    TODO: Hitboxes circles are not centred on mean distance of points from centre.
+    TODO: Missiles have ship velocity added to them, which means you can create 
+          stationary missiles when flying pointing backwards. These need to eventually expire.
+    TODO: Add special weapons. Massive promity pulse and cluster bombs.
+    TODO: Add multi-player support.
+
+    BUGS:
+    BUG: Ship can get stuck on asteroid in centre when respawned in. Need to detect this and move them away from each other.
+    BUG: Missiles live after the game restarts if on screen from last game.
+    BUG: Ship is a bit too large on 240 x 240
+    BUG: Collision circles are being wrapped in debug mode when wrapping is not applied due to low frame rates.
+    BUG: On level 2 on Presto I shot all the rocks and it never incremented to level 3.
+         (Possibly a tick roll-over bug which I may have now fixed)
 """ 
 from math import sin,cos,radians,sqrt,floor
 from random import random,randint
@@ -121,11 +193,12 @@ class AsteroidsGame:
         self.fpsComp = 1.0  # Controls game animations so initialise to target fps
 
         # Game parameters affecting difficulty. Some depend on screen area
-        self.asteroid_max_size = min(7, int(((hardware.width * hardware.height)**0.25 / 4.2)))
+        self.asteroid_max_size = min(10, int(((hardware.width * hardware.height)**0.25 / 6.0)))
         self.initial_asteroids = max(1,int(((hardware.width * hardware.height)**0.5 / 300)))
         self.max_asteroids = int((max(2, int(sqrt(hardware.width * hardware.height) // (50 * 2**(self.asteroid_max_size-2))))) * (2**self.asteroid_max_size) * 8)
         self.max_missiles = hardware.width // 40
-        self.debug = False
+        self.max_hits = 2
+        self.debug = True
         self.hitbox_scale = 0.98 # 1.0 is exact mean object size
         self.initial_lives = 3 # Initial number of lives
         self.max_asteroid_speed = 4800 # maximum speed of the smallest rock. Larger are proportionately slower
@@ -359,6 +432,7 @@ class AsteroidsGame:
                 # Score editing is finished
                 if self.highscore_just_confirmed:
                     # Jump straight to showing the high scores part of the title sequence
+                    self.lett_exp_idx = len(self.titleLetts) # So change in number of letters does not trigger another letter explosion
                     self.game_mode = GAME_MODE.TITLE
                     self.title_sequence_stage = 125
                 else:
@@ -533,6 +607,7 @@ class AsteroidsGame:
         obj.calc_coll(self.hitbox_scale)
         obj.tumble = rotn[randint(0, 5)]
         obj.exp = 0
+        obj.hits = -1
         # Set random speed with minimum threshold
         while abs(obj.ax) + abs(obj.ay) < 120:
             obj.ax = randint(-400, 400)
@@ -696,7 +771,12 @@ class AsteroidsGame:
             self._move_object(obj, explode)
             c = obj.colour
             if obj.exp > 1 and obj.size > 0:
-                c = self.grey2red_shades[(60 - obj.exp)//2]
+                if obj.hits > self.max_hits:
+                    c = self.white_shades[(60 - obj.exp)//2]
+                else:
+                    c = self.grey2red_shades[(60 - obj.exp)//2]
+            elif self.debug and obj.hits == -1:
+                c = self.display.green
             self._draw_object_lines(obj, hitbox, c)
 
     def _slow_ship(self):
@@ -922,8 +1002,9 @@ class AsteroidsGame:
                 i.ay = self.ship.ay + self.isin[deg] // 10 * 3
                 return
     
-    def _split_asteroid(self, objs, last):
+    def _split_asteroid(self, last):
         """Spawns two smaller asteroids from an existing one."""
+        objs = self.asteroids
         parent = objs[last]
         count = 0
         ax_inc = int(self.max_split_power * self.display.betavariate(1, 4))
@@ -951,6 +1032,7 @@ class AsteroidsGame:
                 objs[i].tumble = rotn[randint(0, 5)]
                 objs[i].calc_coll(self.hitbox_scale)
                 objs[i].exp = 0
+                objs[i].hits = -1
                 # Set speed from parent asteroid plus a random increment
                 if count == 1:
                     objs[i].ax = parent.ax + ax_inc
@@ -960,13 +1042,19 @@ class AsteroidsGame:
                     objs[i].ay = parent.ay - ay_inc
                 self._cap_max_object_velocity(objs[i])
                 if count > 1:
-                    return
+                    break
+
+        # Shrink and stop asteroid for it's disintegration as it splits
+        parent.size = 4 * parent.size // 10
+        parent.tumble = 0
+        parent.ax = 0
+        parent.ay = 0
 
     def _cap_max_object_velocity(self,obj):
         # Cap the maximum speed
-        if self.debug and (obj.ax**2 + obj.ay**2) > (self.max_asteroid_speed * self.SCALE // (obj.size-1))**2:
-            print(f"Rock size {obj.size//self.SCALE} vel:{sqrt(obj.ax**2 + obj.ay**2):.2f}, cap:{self.max_asteroid_speed * self.SCALE // (obj.size-1)}")
-        while (obj.ax**2 + obj.ay**2) > (self.max_asteroid_speed * self.SCALE // (obj.size-1))**2:
+        if self.debug and (obj.ax**2 + obj.ay**2) > (self.max_asteroid_speed * self.SCALE // max(1,obj.size-1))**2:
+            print(f"Rock size {obj.size//self.SCALE} vel:{sqrt(obj.ax**2 + obj.ay**2):.2f}, cap:{self.max_asteroid_speed * self.SCALE // max(1,obj.size-1)}")
+        while (obj.ax**2 + obj.ay**2) > (self.max_asteroid_speed * self.SCALE // max(1,obj.size-1))**2:
             obj.ax //= 2
             obj.ay //= 2
 
@@ -1042,17 +1130,9 @@ class AsteroidsGame:
                             self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
                             self.score += scoring[self.asteroids[j].size // self.SCALE]
                             if self.asteroids[j].size > self.SCALE + 1:
-                                self._split_asteroid(self.asteroids, j)
-                                # Shrink and stop asteroid for it's disintegration as it splits
-                                self.asteroids[j].size = 4 * self.asteroids[j].size // 10
-                                self.asteroids[j].tumble = 0
-                                self.asteroids[j].ax = 0
-                                self.asteroids[j].ay = 0
+                                self._split_asteroid(j)
                             # Start explosion of parent asteroid
-                            self.asteroids[j].exp = 1
-                            if self.debug:
-                                # Erase hitbox as asteroid is destroyed
-                                self._draw_circle(self.asteroids[j].x, self.asteroids[j].y, self.asteroids[j].coll, self.asteroids[j].back_colour)
+                            self._explode_asteroid(self.asteroids[j])
                             self.bullets[i].active = False
                 if self.bullets[i].active and self.ship.shields_on == False and self.ship.exp == 0:
                     # Test ship for collision with missile
@@ -1084,6 +1164,13 @@ class AsteroidsGame:
         self._update_object(ship, False, self.debug)
         # Activate exhaust particles as explosion
         self._init_exhaust(True)
+
+    def _explode_asteroid(self,obj):
+        # Start explosion of asteroid
+        obj.exp = 1
+        if self.debug:
+            # Erase hitbox as asteroid is destroyed
+            self._draw_circle(obj.x, obj.y, obj.coll, obj.back_colour)
 
     def _check_object_collision(self, objPoint, objPerimeter):
         """ Tests for collision between a point and the perimeter of an object.
@@ -1159,6 +1246,7 @@ class AsteroidsGame:
                 else:
                     # Active asteroid, not exploding. Check for collisions against all others
                     primary = self.asteroids[i]
+                    collisionFree = True
                     for j in range(i+2):
                         if i == j:
                             # Skip checking against itself
@@ -1223,60 +1311,80 @@ class AsteroidsGame:
 
                             if collision:
                                 # Collision detected
+                                collisionFree = False
                                 overlap = (primary.size + other.size) / (2 * sep)
-                                ax = 1000 * sep_x / sep
-                                ay = 1000 * sep_y / sep
-                                if self.debug:
-                                    print(f"sep:{sep:.1f}, overlap:{overlap:.4f}, velP:{sqrt(primary.ax**2 + primary.ay**2):.1f}, velO:{sqrt(other.ax**2 + other.ay**2):.1f}")
-                                # Slightly inflate pre_power calculated value based on amount of overlap, so objects with more 
-                                # overlap are pushed apart with more force, preventing clustering
-                                pre_power = (sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)) * (1+overlap/32)
-
-                                # Asteroid to ship collision
-                                if i+1 == j:
-                                    secDiv =  600 # The larger this value the more velocity the ship gives asteroids it collides with
-                                    primDiv = 1000
-                                    # Extend shield time if on when a ship collision occurs
-                                    if self.ship.shields_on:
-                                        if self.debug:
-                                            print(f"Pre-collision  (ax-ay-vel),Ship,{self.ship.ax},{self.ship.ay},{sqrt(self.ship.ax**2 + self.ship.ay**2):.2f},Rock,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f}")
-                                        # Transfer rotational force from asteroid to ship
-                                        self.ship.tumble -= primary.tumble * primary.coll // 1600
-                                        self._shields_up()
-                                    else:
-                                        shipCollision = True
-                                        # Transfer smaller rotational force from asteroid to ship as it is disintegrating
-                                        self.ship.tumble -= primary.tumble * primary.coll // 6000
-                                        # Slow ship down
-                                        other.ax //= 2
-                                        other.ay //= 2
+                                if primary.hits >= 0 and other.hits >= 0:
+                                    # Only count collision if both asteroids have been collision free (not overlapping)
+                                    if primary.hits >= 0:
+                                        primary.hits += 1
+                                    if other.hits >= 0:
+                                        other.hits += 1
+                                if primary.hits > self.max_hits or (other.type == Obj_Types.ASTEROID and other.hits > self.max_hits):
+                                    if primary.hits > self.max_hits:
+                                        if primary.size > self.SCALE + 1:
+                                            self._split_asteroid(i)
+                                        self._explode_asteroid(primary)
+                                    if other.type == Obj_Types.ASTEROID and other.hits > self.max_hits:
+                                        if other.size > self.SCALE + 1:
+                                            self._split_asteroid(j)
+                                        self._explode_asteroid(other)
                                 else:
-                                    secDiv = 1000
-                                    primDiv = 1000
+                                    ax = 1000 * sep_x / sep
+                                    ay = 1000 * sep_y / sep
                                     if self.debug:
-                                        print(f"Pre-collision  (ax-ay-vel),Prim,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f},Othr,{other.ax},{other.ay},{sqrt(other.ax**2 + other.ay**2):.2f}")
+                                        print(f"sep:{sep:.1f}, overlap:{overlap:.4f}, velP:{sqrt(primary.ax**2 + primary.ay**2):.1f}, velO:{sqrt(other.ax**2 + other.ay**2):.1f}")
+                                    # Slightly inflate pre_power calculated value based on amount of overlap, so objects with more 
+                                    # overlap are pushed apart with more force, preventing clustering
+                                    pre_power = (sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)) * (1+overlap/32)
 
-                                if i+1 != j or self.ship.shields_on:
-                                    # Apply momentum from each object to the other on collision (if not ship crashing)
-                                    primary.ax -= int(ax * other.coll / primDiv)
-                                    primary.ay -= int(ay * other.coll / primDiv)
-                                    other.ax += int(ax * primary.coll / secDiv)
-                                    other.ay += int(ay * primary.coll / secDiv)
-
-
-                                    # Adjust overall power if it was not the same as before the collision
-                                    post_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
-                                    if post_power > 0.0:
-                                        scale = pre_power / post_power
-                                        primary.ax = int(primary.ax * scale)
-                                        primary.ay = int(primary.ay * scale)
-                                        other.ax = int(other.ax * scale)
-                                        other.ay = int(other.ay * scale)
-                                    if self.debug:
-                                        if i+1 == j:
-                                            print(f"Post-collision (ax-ay-vel),Ship,{self.ship.ax},{self.ship.ay},{sqrt(self.ship.ax**2 + self.ship.ay**2):.2f},Rock,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f}")
+                                    # Asteroid to ship collision
+                                    if i+1 == j:
+                                        secDiv =  600 # The larger this value the more velocity the ship gives asteroids it collides with
+                                        primDiv = 1000
+                                        # Extend shield time if on when a ship collision occurs
+                                        if self.ship.shields_on:
+                                            if self.debug:
+                                                print(f"Pre-collision  (ax-ay-vel),Ship,{self.ship.ax},{self.ship.ay},{sqrt(self.ship.ax**2 + self.ship.ay**2):.2f},Rock,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f}")
+                                            # Transfer rotational force from asteroid to ship
+                                            self.ship.tumble -= primary.tumble * primary.coll // 1600
+                                            self._shields_up()
                                         else:
-                                            print(f"Post-collision (ax-ay-vel),Prim,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f},Othr,{other.ax},{other.ay},{sqrt(other.ax**2 + other.ay**2):.2f}")
+                                            shipCollision = True
+                                            # Transfer smaller rotational force from asteroid to ship as it is disintegrating
+                                            self.ship.tumble -= primary.tumble * primary.coll // 6000
+                                            # Slow ship down
+                                            other.ax //= 2
+                                            other.ay //= 2
+                                    else:
+                                        secDiv = 1000
+                                        primDiv = 1000
+                                        if self.debug:
+                                            print(f"Pre-collision  (ax-ay-vel),Prim,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f},Othr,{other.ax},{other.ay},{sqrt(other.ax**2 + other.ay**2):.2f}")
+
+                                    if i+1 != j or self.ship.shields_on:
+                                        # Apply momentum from each object to the other on collision (if not ship crashing)
+                                        primary.ax -= int(ax * other.coll / primDiv)
+                                        primary.ay -= int(ay * other.coll / primDiv)
+                                        other.ax += int(ax * primary.coll / secDiv)
+                                        other.ay += int(ay * primary.coll / secDiv)
+
+
+                                        # Adjust overall power if it was not the same as before the collision
+                                        post_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
+                                        if post_power > 0.0:
+                                            scale = pre_power / post_power
+                                            primary.ax = int(primary.ax * scale)
+                                            primary.ay = int(primary.ay * scale)
+                                            other.ax = int(other.ax * scale)
+                                            other.ay = int(other.ay * scale)
+                                        if self.debug:
+                                            if i+1 == j:
+                                                print(f"Post-collision (ax-ay-vel),Ship,{self.ship.ax},{self.ship.ay},{sqrt(self.ship.ax**2 + self.ship.ay**2):.2f},Rock,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f}")
+                                            else:
+                                                print(f"Post-collision (ax-ay-vel),Prim,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f},Othr,{other.ax},{other.ay},{sqrt(other.ax**2 + other.ay**2):.2f}")
+                    if collisionFree and primary.hits == -1:
+                        # Object not in collision with anything, activate it for hit counting
+                        primary.hits = 0
 
                 self._update_object(self.asteroids[i], (self.asteroids[i].exp > 0), self.debug)
                 
@@ -1472,6 +1580,7 @@ class AsteroidsGame:
         """Update and render the game. Call this every frame."""
         if self.game_mode == GAME_MODE.PLAY:
             self.display.fill_rect(0, 0, self.display.fontWidth * 6, self.display.fontHeight + 4, self.backcolour)
+            self.display.text(f"Lvl:{self.level}", 6, 2, self.display.blue)
             self._show_score(1)    # Redraw score first as it blanks the area behind each digit
             self._move_collide() # This resets asteroid_count to number active as it changes during game   
             self._ship_condition() # Animates ship explosion, ends life and resets if fully exploded
