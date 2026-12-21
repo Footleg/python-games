@@ -21,6 +21,8 @@ from machine import Timer, reset, I2C
 from time import sleep_ms, sleep_us, ticks_diff, ticks_us, sleep
 from presto import Presto
 from qwstpad import ADDRESSES, QwSTPad
+from random import random
+from math import cos,log,sqrt
 
 
 # Setup for the Presto display
@@ -106,8 +108,8 @@ class Hardware_Wrapper:
         self.width = WIDTH
         self.height = HEIGHT
         self.circular = False
-        self.fontWidth = 14
-        self.fontHeight = 20
+        self.fontWidth = 12
+        self.fontHeight = 18
         self.black = screen.create_pen(0, 0, 0)
         self.white = screen.create_pen(255, 255, 255)
         self.red = screen.create_pen(255, 0, 0)
@@ -151,6 +153,15 @@ class Hardware_Wrapper:
         button = self.qwstpad.read_buttons()        
         return button[key]
 
+    def get_held_key(self):
+        # Return one currently held key, or None when no key is held
+        buttons = self.qwstpad.read_buttons()
+        for key in (self.KEY_A, self.KEY_B, self.KEY_X, self.KEY_Y,
+                    self.KEY_UP, self.KEY_DOWN, self.KEY_LEFT, self.KEY_RIGHT):
+            if buttons[key]:
+                return key
+        return None
+
     def create_timer(self):
         return Timer()
 
@@ -177,3 +188,47 @@ class Hardware_Wrapper:
                 json.dump(data, f)
         except (OSError, ValueError, TypeError) as e:
             print(f"Failed to save data to file: {e}")
+
+    def _gamma_unit(self, shape):
+        """Sample from Gamma(shape, 1.0) for shape > 0."""
+        if shape < 1.0:
+            # Boost shape to >= 1 using Johnk-style scaling
+            u = random()
+            return self._gamma_unit(shape + 1.0) * (u ** (1.0 / shape))
+
+        d = shape - 1.0 / 3.0
+        c = 1.0 / sqrt(9.0 * d)
+
+        while True:
+            # Box-Muller normal draw (MicroPython-safe)
+            u1 = max(random(), 1e-12)
+            u2 = random()
+            z = sqrt(-2.0 * log(u1)) * cos(6.283185307179586 * u2)
+
+            v = 1.0 + c * z
+            if v <= 0.0:
+                continue
+            v = v * v * v
+
+            u = random()
+            if u < 1.0 - 0.0331 * (z * z) * (z * z):
+                return d * v
+            if log(u) < 0.5 * z * z + d * (1.0 - v + log(v)):
+                return d * v
+            
+    def betavariate(self, alpha, beta):
+        """Replacement for random.betavariate in MicroPython."""
+        if alpha <= 0.0 or beta <= 0.0:
+            raise ValueError("alpha and beta must be > 0")
+
+        if alpha == 1.0 and beta == 1.0:
+            return random()
+        if beta == 1.0:
+            return random() ** (1.0 / alpha)
+        if alpha == 1.0:
+            return 1.0 - (random() ** (1.0 / beta))
+
+        x = self._gamma_unit(alpha)
+        y = self._gamma_unit(beta)
+        total = x + y
+        return 0.0 if total == 0.0 else x / total

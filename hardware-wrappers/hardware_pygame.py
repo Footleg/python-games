@@ -26,6 +26,7 @@ import pygame.freetype
 from time import sleep, time
 import threading
 import json
+from random import betavariate
 
 class Hardware_Wrapper:
     # Methods to wrap timing functions to implement equivalent to MicroPython utime methods
@@ -70,13 +71,46 @@ class Hardware_Wrapper:
     KEY_A = pygame.K_a
     KEY_B = pygame.K_b
     KEY_C = pygame.K_c
+    KEY_D = pygame.K_d
+    KEY_E = pygame.K_e
+    KEY_F = pygame.K_f
+    KEY_G = pygame.K_g
+    KEY_H = pygame.K_h
+    KEY_I = pygame.K_i
+    KEY_J = pygame.K_j
+    KEY_K = pygame.K_k
+    KEY_L = pygame.K_l
+    KEY_M = pygame.K_m
+    KEY_N = pygame.K_n
+    KEY_O = pygame.K_o
+    KEY_P = pygame.K_p
+    KEY_Q = pygame.K_q
+    KEY_R = pygame.K_r
+    KEY_S = pygame.K_s
+    KEY_T = pygame.K_t
+    KEY_U = pygame.K_u
+    KEY_V = pygame.K_v
+    KEY_W = pygame.K_w
+    KEY_X = pygame.K_x
+    KEY_Y = pygame.K_y
+    KEY_Z = pygame.K_z
+    KEY_0 = pygame.K_0
+    KEY_1 = pygame.K_1
+    KEY_2 = pygame.K_2
+    KEY_3 = pygame.K_3
+    KEY_4 = pygame.K_4
+    KEY_5 = pygame.K_5
+    KEY_6 = pygame.K_6
+    KEY_7 = pygame.K_7
+    KEY_8 = pygame.K_8
+    KEY_9 = pygame.K_9
+    KEY_LEFT = pygame.K_LEFT
+    KEY_RIGHT = pygame.K_RIGHT
     KEY_UP = pygame.K_UP
     KEY_DOWN = pygame.K_DOWN
 
     # Additional purpose focused key aliases
     KEY_START = pygame.K_RETURN
-    KEY_LEFT = pygame.K_LEFT
-    KEY_RIGHT = pygame.K_RIGHT
     KEY_FIRE = pygame.K_SPACE
     KEY_RUN = pygame.K_RCTRL
     KEY_SHIELD = pygame.K_LCTRL
@@ -146,6 +180,13 @@ class Hardware_Wrapper:
         # Check if a key is currently being held
         return self.keys_held.get(key, False)
 
+    def get_held_key(self):
+        # Return one currently held key, or None when no key is held
+        for key, held in self.keys_held.items():
+            if held:
+                return key
+        return None
+
     def reset(self):
         self.fill(self.black)
 
@@ -173,6 +214,10 @@ class Hardware_Wrapper:
         except (OSError, ValueError, TypeError) as e:
             print(f"Failed to save data to file: {e}")
 
+    def betavariate(self, alpha, beta):
+        """Wrap random.betavariate, which is not available in MicroPython so requires a hardware abstraction"""
+        return betavariate(alpha, beta)
+    
 class TIMER:
     # Define timer modes as constants
     ONE_SHOT = 0

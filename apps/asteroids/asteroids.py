@@ -23,7 +23,7 @@
 # Released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
 """ 
 from math import sin,cos,radians,sqrt,floor
-from random import randint
+from random import random,randint
 import array
 
 try:
@@ -54,7 +54,7 @@ class GAME_MODE():
 
 # Static data for UI elements (shared across instances)
 rotn = [-3,-2,-1,1,2,3] # tumble, removed zero
-scoring = [0,100,50,30,20,15,10,4,2,1] # points scored for each asteroid size
+scoring = [0,100,50,40,30,20,15,10,5,2,1] # points scored for each asteroid size
 VECTORSCALE = 40000 # Object radii are divided by this when plotting on screen
 
 class AsteroidsGame:
@@ -77,6 +77,9 @@ class AsteroidsGame:
         self.SCALE       = int(1000)
         self.MAX_X = self.MAXSCREEN_X * self.SCALE # Calc. once as used a lot
         self.MAX_Y = self.MAXSCREEN_Y * self.SCALE # Calc. once as used a lot
+        self.MIN_X = 2 * self.MAX_X // 100 # 2 percent of screen width
+        self.MIN_Y = 2 * self.MAX_Y // 100 # 2 percent of screen height
+
         self.SCREEN_RADIUS = self.MAX_X // 2
         self.SCREEN_RADIUS_SQRD = self.SCREEN_RADIUS**2
         if self.display.circular:
@@ -114,8 +117,9 @@ class AsteroidsGame:
         self._title_frm_count = 0
         self._fps_tracked = 0
         self.title_fps = 0
-        self.fps = 25                # Controls game animations so initialise to target fps
-        
+        self.fps = 25                
+        self.fpsComp = 1.0  # Controls game animations so initialise to target fps
+
         # Game parameters affecting difficulty. Some depend on screen area
         self.asteroid_max_size = min(7, int(((hardware.width * hardware.height)**0.25 / 4.2)))
         self.initial_asteroids = max(1,int(((hardware.width * hardware.height)**0.5 / 300)))
@@ -124,7 +128,8 @@ class AsteroidsGame:
         self.debug = False
         self.hitbox_scale = 0.98 # 1.0 is exact mean object size
         self.initial_lives = 3 # Initial number of lives
-        self.speed_cap = 600
+        self.max_asteroid_speed = 4800 # maximum speed of the smallest rock. Larger are proportionately slower
+        self.max_split_power = 6400 # Maximum random energy added to asteroids when split
         self.max_ship_tumble = 250
         self.ship_spin_power = 1.8  # Amount of rotational trust given to the ship per 1/25th of a second
         self.adj_spin_power = self.ship_spin_power
@@ -135,17 +140,23 @@ class AsteroidsGame:
         self.title_sequence_stage = 0
         self.highscore_just_confirmed = False
         self.score = 0
+        self.level = 0
         self.addingRocks = True
 
         # Single objects
         self.scoreTracker = Scores(hardware, self._update_object, self.bigScoreSize, self.high_scores_id, "asteroids_scores")
-        shipGlyph = Glyph([0, 140, 180, 220, 0], [15, 15, 10, 15, 15],"^")
-        self.ship = Vector_Object(Obj_Types.SHIP, shipGlyph, 0, self.MAX_X // 2, self.MAX_Y // 2, 3 * self.SCALE, self.display.white, self.display.black)
-        self.ship.coll = self.ship.size * 4 # Sets size of shield collision boundary
-        self.ship.colour = self.display.green
+        shipGlyph = Glyph([0, 140, 180, 220, 0], [30, 30, 18, 30, 30],"^")
+        shipGlyphCrash = Glyph([0, 31, 113, 140, 180, 220, 248, 329, 0], [30, 13, 14, 30, 18, 30, 14, 13, 30],"^")
+        shipSize = 3 * self.SCALE // 2
+        self.shipTemplate = Vector_Object(Obj_Types.SHIP, shipGlyph, 0, self.MAX_X // 2, self.MAX_Y // 2, shipSize, self.display.green, self.display.black)
+        self.shipCrashTemplate = Vector_Object(Obj_Types.SHIP, shipGlyphCrash, 0, 0, 0, shipSize, self.display.white, self.display.black)
+        self.shipTemplate.coll = self.shipTemplate.size * 6 # Sets size of unshielded ship collision boundary
+        self.shipTemplate.lives = self.initial_lives
+        self.ship = self.shipTemplate.clone()
         self.shield_was_on = False
         self.shield_on_tick = 0
         self.shield_off_tick = 0
+        self.shield_max_time = 2_500_000
         
         # Game object lists
         self.bullets = []              # missile point list
@@ -164,7 +175,7 @@ class AsteroidsGame:
         # Initialize colour shades
         self.white_shades = []
         self.red_shades = []
-        self.green_shades = []
+        self.grey2red_shades = []
         self.yellow_shades = []
         self._init_shades()
 
@@ -190,7 +201,10 @@ class AsteroidsGame:
             shade = i * 8
             self.white_shades.append(self.display.color_from_rgb(shade, shade, shade))
             self.red_shades.append(self.display.color_from_rgb(shade, 0, 0))
-            self.green_shades.append(self.display.color_from_rgb(0, shade, 0))
+            if i < 16:
+                self.grey2red_shades.append(self.display.color_from_rgb(shade//2, shade//2, shade//2))
+            else:
+                self.grey2red_shades.append(self.display.color_from_rgb(shade, 248-shade, 248-shade))
             self.yellow_shades.append(self.display.color_from_rgb(shade, shade, 0))
     
     def _perimeter(self, obj):
@@ -243,6 +257,12 @@ class AsteroidsGame:
             self.max_title_size = self.MAX_X // 400
             self.lett_exp_idx = 0
             self.lett_exp_next = 0
+            # Reset letters for title sequence
+            for obj in objs:
+                obj.exp = 0
+                obj.size = 0
+                obj.colour = self.display.white
+                obj.back_colour = self.display.red
         elif self.title_sequence_stage < 20: # 20 frames after letters stop enlarging
             # First stage is zooming in of the title letters, trailing red (fades from black to red)
             # title sequence stage remains == 1 until letters reach their full size,
@@ -431,6 +451,7 @@ class AsteroidsGame:
     def _reset_game(self):
         """Reset the game state"""
         self.score = 0
+        self.level = 1
         self.ship.lives = self.initial_lives
         self.peak_rock_payload = 0
         self.num_asteroids = self.initial_asteroids    # number of asteroids to start level
@@ -442,6 +463,15 @@ class AsteroidsGame:
             self.title_fps = self._fps_tracked // self._title_frm_count
             if self.title_fps > 22 and self.display.circular == False:
                 self.wrap = True
+            if self.title_fps > 25:
+                exhaustParticles = 100
+                self.exhaustLife = 46
+            else:
+                exhaustParticles = 50
+                self.exhaustLife = 31
+            for i in range(0, exhaustParticles):
+                self.exhausty.append(Point())
+
 
         # Set up letter A from GAMEOVER to act as a lives indicator
         if self.display.width < 350:
@@ -453,15 +483,14 @@ class AsteroidsGame:
         else:
             self.over_list[1].y = self.SCALE * 20
         self.over_list[1].colour = self.display.blue
-        # Reset title letters for next title sequence
-        for i in self.titleLetts:
-            i.size = 0
-            i.back_colour = self.display.red
+        self.over_list[1].exp = 0
         # Reset ship
         self._new_ship()
 
         # Clear screen ready for new game
         self.display.fill(self.display.black)
+
+        self.last_payload_count_tick = self.display.ticks_ms()
     
     def _init_asteroids(self):
         """Create asteroids list one time."""
@@ -504,24 +533,37 @@ class AsteroidsGame:
         obj.calc_coll(self.hitbox_scale)
         obj.tumble = rotn[randint(0, 5)]
         obj.exp = 0
-        obj.ax = randint(-40, 40) * 40
-        obj.ay = randint(-40, 40) * 40
-        while sqrt(obj.ax**2 + obj.ay**2) < 160:
-            obj.ax *= 2
-            obj.ay *= 2
+        # Set random speed with minimum threshold
+        while abs(obj.ax) + abs(obj.ay) < 120:
+            obj.ax = randint(-400, 400)
+            obj.ay = randint(-400, 400)
+        self._cap_max_object_velocity(obj)
+        # Ensure motion is into screen, not along edge
+        if obj.x < self.MIN_X or obj.x > self.MAX_X - self.MIN_X:
+            # Near left or right screen edge
+            if abs(obj.ax) < abs(obj.ay):
+                # Swap x and y velocity so movement is not along screen edge
+                acc = obj.ax
+                obj.ax = obj.ay
+                obj.ay = acc 
+        elif obj.y < self.MIN_Y or obj.y > self.MAX_Y - self.MIN_Y:
+            # Near top or bottom screen edge
+            if abs(obj.ay) < abs(obj.ax):
+                # Swap x and y velocity so movement is not along screen edge
+                acc = obj.ax
+                obj.ax = obj.ay
+                obj.ay = acc 
 
         return obj.size
     
     def _new_ship(self):
         """Reset ship to start position."""
-        self.ship.exp = 0
-        self.ship.x = self.MAX_X // 2
-        self.ship.y = self.MAX_Y // 2
-        self.ship.ax = 0
-        self.ship.ay = 0
-        self.ship.size = 3 * self.SCALE
+        lives = self.ship.lives
+        deg = self.ship.deg
+        self.ship = self.shipTemplate.clone()
+        self.ship.lives = lives
+        self.ship.deg = deg
         self._shields_up()
-        self.ship.self_destruct = False
         if self.wrap_msgs:
             self.display.fill_rect(self.MAXSCREEN_X // 8, self.MAXSCREEN_Y * 3 // 8, self.MAXSCREEN_X * 6 // 8, self.MAXSCREEN_Y * 2 // 8, self.display.black) # Clear message text
         else:
@@ -536,8 +578,6 @@ class AsteroidsGame:
         """Create explosion particle pool one time."""
         for i in range(0, self.MAXSCREEN_X // 3):
             self.expPnts.append(Point())
-        for i in range(0, 50):
-            self.exhausty.append(Point())
     
     def _draw_line(self, x1, y1, x2, y2, colour):
         """Draw a line, scaled to screen co-ordinates."""
@@ -568,6 +608,7 @@ class AsteroidsGame:
                 col_main = self.display.red
                 if obj.type == Obj_Types.SHIP:
                     # Ship hitbox doubles as shield, so don't use debugging colours
+                    col_main = self.red_shades[31 - obj.shield_pwr] 
                     col_x_min = col_main
                     col_y_min = col_main
                     col_x_max = col_main
@@ -640,18 +681,22 @@ class AsteroidsGame:
         if obj.type == Obj_Types.SHIP and (self.ship.shields_on or self.shield_was_on):
             # Hitbox doubles as shield for ship
             hitbox = True
+
         if eraseLast:
             # Draw over last drawn position in background colour to erase object before move
             self._draw_object_lines(obj, hitbox, obj.back_colour)
+
         # Clear shield was on flag if shield was off on this cycle
         if obj.type == Obj_Types.SHIP and self.ship.shields_on == False and self.shield_was_on:
             self.shield_was_on = False
             hitbox = False # Prevent hitbox being drawn again
+            self.ship.coll = self.shipTemplate.coll # Reset collision boundary to ship extent
+
         if (obj.exp > -1 and obj.tumble == 0) or (obj.size > 0 and obj.tumble != 0):
             self._move_object(obj, explode)
             c = obj.colour
-            if obj.exp > 30:
-                c = self.white_shades[60 - obj.exp]
+            if obj.exp > 1 and obj.size > 0:
+                c = self.grey2red_shades[(60 - obj.exp)//2]
             self._draw_object_lines(obj, hitbox, c)
 
     def _slow_ship(self):
@@ -673,7 +718,7 @@ class AsteroidsGame:
                     self.ship.spin_thrust = 0.0
                     if self.debug:
                         print("Stopped Spin")
-            self.ship.tumble += floor(self.ship.spin_thrust)
+            self.ship.tumble += self.ship.spin_thrust
             if self.debug:
                 print(f"Applied spin: {self.ship.spin_thrust}")
             self.ship.spin_thrust = 0.0
@@ -686,25 +731,16 @@ class AsteroidsGame:
                 self.ship.tumble = -self.max_ship_tumble
             if self.debug:
                 print(f"Ship tumble capped: ({was:.2f}) {self.ship.tumble:.2f}")
-        elif abs(self.ship.tumble) > self.adj_spin_power / 8:
-            # was = self.ship.tumble
+        elif abs(self.ship.tumble) > self.adj_spin_power * 4:
+            # Gradually slow ship spin until a minimum residual rotation remains
             self.ship.tumble = self.ship.tumble * 0.98**(25 / self.fps)
-            # if self.debug:
-            #     print(f"Ship tumble: ({was:.2f}) {self.ship.tumble:.2f}")
-        else:
-            self.ship.tumble = 0
         
     def _move_object(self, obj, explode):
         """Move and update object state."""
         if not obj.active:
             return
-        if obj.type == Obj_Types.ASTEROID:
-            # Asteroid speed increment increases with number of asteroids on screen
-            obj.x += obj.ax * 25 * self.asteroid_count // (4 * self.fps)
-            obj.y += obj.ay * 25 * self.asteroid_count // (4 * self.fps)
-        else:
-            obj.x += obj.ax * 25 // self.fps
-            obj.y += obj.ay * 25 // self.fps
+        obj.x += int(obj.ax * self.fpsComp)
+        obj.y += int(obj.ay * self.fpsComp)
 
         # Wrap in Y the same for any screen shape
         if obj.y > self.MAX_Y:
@@ -727,38 +763,48 @@ class AsteroidsGame:
             if obj.x < 0:
                 obj.x = self.MAX_X
 
-        if obj.type == Obj_Types.SHIP:
-            obj.deg += obj.tumble * 6 // self.fps # Ship spins slower than asteroids for same tumble level
-        else:
-            obj.deg += obj.tumble * 25 // self.fps
-        while obj.deg > 359:
-            obj.deg -= 360
-        while obj.deg < 0:
-            obj.deg += 360
+        if obj.tumble:
+            if obj.type == Obj_Types.SHIP:
+                obj.deg += int(obj.tumble * 6 / self.fps) # Ship spins slower than asteroids for same tumble level
+            else:
+                obj.deg += int(obj.tumble * self.fpsComp)
+            while obj.deg > 359:
+                obj.deg -= 360
+            while obj.deg < 0:
+                obj.deg += 360
         
         # Recalculate coordinates of all points in the vector for object position, rotation, scale and explode state
+        if explode:
+            degBase1 = obj.deg + (26 * obj.exp // 30)
+            degBase2 = obj.deg - (26 * obj.exp // 30)
+            # Set how fast the object parts appear to fly apart
+            obj.size += obj.size // 50
+        else:
+            degBase1 = obj.deg
+            degBase2 = obj.deg
         for i in range(0, obj.pts - 2, 2):
-            deg1 = int(obj.deg + obj.ptdeg[i // 2]) + (obj.size // 150) * explode
+            deg1 = degBase1 + obj.glyph.deg[i // 2]
+            deg2 = degBase2 + obj.glyph.deg[1 + i // 2]
+            if obj.type == Obj_Types.SHIP and explode:
+                deg1 += obj.randExpldSpin[i]
+                deg2 += obj.randExpldSpin[i+1]
             while deg1 > 359:
                 deg1 -= 360
-            deg2 = int(obj.deg + obj.ptdeg[1 + i // 2]) - (obj.size // 150) * explode
             while deg2 > 359:
                 deg2 -= 360
-            if explode:
-                obj.size += 10
-            obj.pt[i].x = int(obj.ptrad[i // 2] * obj.size * obj.scale * self.icos[deg1] // VECTORSCALE + obj.x)
-            obj.pt[i].y = int(obj.ptrad[i // 2] * obj.size * obj.scale * self.isin[deg1] // VECTORSCALE + obj.y)
-            obj.pt[i + 1].x = int(obj.ptrad[1 + i // 2] * obj.size * obj.scale * self.icos[deg2] // VECTORSCALE + obj.x)
-            obj.pt[i + 1].y = int(obj.ptrad[1 + i // 2] * obj.size * obj.scale * self.isin[deg2] // VECTORSCALE + obj.y)
+            obj.pt[i].x = int(obj.glyph.rad[i // 2] * obj.size * obj.scale * self.icos[deg1] // VECTORSCALE + obj.x)
+            obj.pt[i].y = int(obj.glyph.rad[i // 2] * obj.size * obj.scale * self.isin[deg1] // VECTORSCALE + obj.y)
+            obj.pt[i + 1].x = int(obj.glyph.rad[1 + i // 2] * obj.size * obj.scale * self.icos[deg2] // VECTORSCALE + obj.x)
+            obj.pt[i + 1].y = int(obj.glyph.rad[1 + i // 2] * obj.size * obj.scale * self.isin[deg2] // VECTORSCALE + obj.y)
     
     def _thrust(self):
         """Apply thrust to ship."""
         deg = int(self.ship.deg)
         self.ship.ax = self.ship.ax + self.icos[deg] // 150
         self.ship.ay = self.ship.ay + self.isin[deg] // 150
-        self._init_exhaust()
+        self._init_exhaust(False)
     
-    def _init_exhaust(self):
+    def _init_exhaust(self, explode):
         """Initialize exhaust particles."""
         if (self.fps > 20 
             or (self.fps > 18 and self.active_exhaust < 20) 
@@ -774,19 +820,31 @@ class AsteroidsGame:
                 if self.exhausty[i].active == False:
                     self.exhausty[i].active = True
                     self.exhausty[i + 1].active = True
-                    self.exhausty[i].x = self.ship.pt[2].x
-                    self.exhausty[i].y = self.ship.pt[2].y
-                    self.exhausty[i + 1].x = self.ship.pt[6].x
-                    self.exhausty[i + 1].y = self.ship.pt[6].y
-                    if self.ship.deg > 179:
-                        deg = int(self.ship.deg) - 180
+                    if explode:
+                        self.exhausty[i].x = self.ship.x
+                        self.exhausty[i].y = self.ship.y
+                        self.exhausty[i + 1].x = self.ship.x
+                        self.exhausty[i + 1].y = self.ship.y
+                        deg1 = randint(-180, 179)
+                        deg2 = randint(-180, 179)
+                        self.exhausty[i].ax = self.ship.ax + self.icos[deg1] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i].ay = self.ship.ay + self.isin[deg1] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i + 1].ax = self.ship.ax + self.icos[deg2] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i + 1].ay = self.ship.ay + self.isin[deg2] // 10 * 1 + randint(-10, 10) * 10
                     else:
-                        deg = int(self.ship.deg) + 180
-                    self.exhausty[i].ax = self.ship.ax + self.icos[deg] // 10 * 1 + randint(-10, 10) * 10
-                    self.exhausty[i].ay = self.ship.ay + self.isin[deg] // 10 * 1 + randint(-10, 10) * 10
-                    self.exhausty[i + 1].ax = self.ship.ax + self.icos[deg] // 10 * 1 + randint(-10, 10) * 10
-                    self.exhausty[i + 1].ay = self.ship.ay + self.isin[deg] // 10 * 1 + randint(-10, 10) * 10
-                    return
+                        self.exhausty[i].x = self.ship.pt[2].x
+                        self.exhausty[i].y = self.ship.pt[2].y
+                        self.exhausty[i + 1].x = self.ship.pt[6].x
+                        self.exhausty[i + 1].y = self.ship.pt[6].y
+                        if self.ship.deg > 179:
+                            deg = int(self.ship.deg) - 180
+                        else:
+                            deg = int(self.ship.deg) + 180
+                        self.exhausty[i].ax = self.ship.ax + self.icos[deg] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i].ay = self.ship.ay + self.isin[deg] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i + 1].ax = self.ship.ax + self.icos[deg] // 10 * 1 + randint(-10, 10) * 10
+                        self.exhausty[i + 1].ay = self.ship.ay + self.isin[deg] // 10 * 1 + randint(-10, 10) * 10
+                        return
     
     def _show_exhaust(self):
         """Show exhaust particles."""
@@ -795,7 +853,7 @@ class AsteroidsGame:
             if i.active == True:
                 i.exp += 1
                 self._draw_point(i.x, i.y, self.display.black)
-                if i.exp > 31:
+                if i.exp > self.exhaustLife:
                     i.active = False
                     i.exp = 0
                 else:
@@ -868,8 +926,12 @@ class AsteroidsGame:
         """Spawns two smaller asteroids from an existing one."""
         parent = objs[last]
         count = 0
-        ax_inc = randint(-40, 40) * 8
-        ay_inc = randint(-40, 40) * 8
+        ax_inc = int(self.max_split_power * self.display.betavariate(1, 4))
+        if random() > 0.5:
+            ax_inc = -ax_inc
+        ay_inc = int(self.max_split_power * self.display.betavariate(1, 4))
+        if random() > 0.5:
+            ay_inc = -ay_inc
         while sqrt(ax_inc**2 + ay_inc**2) < 80:
             ax_inc *= 2
             ay_inc *= 2
@@ -885,6 +947,10 @@ class AsteroidsGame:
                 objs[i].active = True
                 objs[i].x = parent.x + randint(-2000, 2000) * 5
                 objs[i].y = parent.y + randint(-2000, 2000) * 5
+                objs[i].size = parent.size - self.SCALE
+                objs[i].tumble = rotn[randint(0, 5)]
+                objs[i].calc_coll(self.hitbox_scale)
+                objs[i].exp = 0
                 # Set speed from parent asteroid plus a random increment
                 if count == 1:
                     objs[i].ax = parent.ax + ax_inc
@@ -892,17 +958,18 @@ class AsteroidsGame:
                 else:
                     objs[i].ax = parent.ax - ax_inc
                     objs[i].ay = parent.ay - ay_inc
-                # Cap the maximum speed
-                while sqrt(objs[i].ax**2 + objs[i].ay**2) > self.speed_cap:
-                    objs[i].ax //= 2
-                    objs[i].ay //= 2
-                objs[i].size = parent.size
-                objs[i].tumble = rotn[randint(0, 5)]
-                objs[i].calc_coll(self.hitbox_scale)
-                objs[i].exp = 0
+                self._cap_max_object_velocity(objs[i])
                 if count > 1:
                     return
-    
+
+    def _cap_max_object_velocity(self,obj):
+        # Cap the maximum speed
+        if self.debug and (obj.ax**2 + obj.ay**2) > (self.max_asteroid_speed * self.SCALE // (obj.size-1))**2:
+            print(f"Rock size {obj.size//self.SCALE} vel:{sqrt(obj.ax**2 + obj.ay**2):.2f}, cap:{self.max_asteroid_speed * self.SCALE // (obj.size-1)}")
+        while (obj.ax**2 + obj.ay**2) > (self.max_asteroid_speed * self.SCALE // (obj.size-1))**2:
+            obj.ax //= 2
+            obj.ay //= 2
+
     def _new_asteroid(self, objs):
         """Spawn a new asteroid from outer space."""
         for i in range(len(objs)):
@@ -945,15 +1012,23 @@ class AsteroidsGame:
                 # Active bullet is within screen playing area.
                 # Erase it
                 self._draw_point(self.bullets[i].x, self.bullets[i].y, self.display.black)
+                if self.MAXSCREEN_X > 1200:
+                    self._draw_point(self.bullets[i].x+1, self.bullets[i].y, self.display.black)
+                    self._draw_point(self.bullets[i].x, self.bullets[i].y+1, self.display.black)
+                    self._draw_point(self.bullets[i].x+1, self.bullets[i].y+1, self.display.black)
                 # Move it
-                self.bullets[i].x = self.bullets[i].x + self.bullets[i].ax * 25 // self.fps
-                self.bullets[i].y = self.bullets[i].y + self.bullets[i].ay * 25 // self.fps
+                self.bullets[i].x += int(self.bullets[i].ax * self.fpsComp)
+                self.bullets[i].y += int(self.bullets[i].ay * self.fpsComp)
                 # Draw it randomly in red or white
                 if randint(0, 1):
                     c = self.red_shades[31]
                 else:
                     c = self.display.white
                 self._draw_point(self.bullets[i].x, self.bullets[i].y, c)
+                if self.MAXSCREEN_X > 1200:
+                    self._draw_point(self.bullets[i].x+1, self.bullets[i].y, c)
+                    self._draw_point(self.bullets[i].x, self.bullets[i].y+1, c)
+                    self._draw_point(self.bullets[i].x+1, self.bullets[i].y+1, c)
                 # Check asteroids for collision with bullet
                 for j in range(0, len(self.asteroids)):
                     if (self.asteroids[j].active and self.bullets[i].active and
@@ -966,14 +1041,15 @@ class AsteroidsGame:
                             # Asteroid missile collision
                             self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
                             self.score += scoring[self.asteroids[j].size // self.SCALE]
-                            self.asteroids[j].size -= self.SCALE
-                            if self.asteroids[j].size > 100:
+                            if self.asteroids[j].size > self.SCALE + 1:
                                 self._split_asteroid(self.asteroids, j)
+                                # Shrink and stop asteroid for it's disintegration as it splits
+                                self.asteroids[j].size = 4 * self.asteroids[j].size // 10
+                                self.asteroids[j].tumble = 0
+                                self.asteroids[j].ax = 0
+                                self.asteroids[j].ay = 0
                             # Start explosion of parent asteroid
                             self.asteroids[j].exp = 1
-                            self.asteroids[j].tumble = 0
-                            self.asteroids[j].ax = 0
-                            self.asteroids[j].ay = 0
                             if self.debug:
                                 # Erase hitbox as asteroid is destroyed
                                 self._draw_circle(self.asteroids[j].x, self.asteroids[j].y, self.asteroids[j].coll, self.asteroids[j].back_colour)
@@ -982,19 +1058,36 @@ class AsteroidsGame:
                     # Test ship for collision with missile
                     impact = self._check_object_collision(self.bullets[i],self.ship)
                     if impact:
-                        # Ship missile collision
+                        # Ship missile collision, erase missile
                         self.display.pixel(int(self.bullets[i].x // self.SCALE), int(self.bullets[i].y // self.SCALE), self.display.black)
-                        self.ship.exp = 1
-                        self.ship.self_destruct = True
                         self.bullets[i].active = False
+                        # Explode ship and set flag for self inflicted
+                        self._explode_ship()
+                        self.ship.self_destruct = True
             else:
                 self.bullets[i].active = False
-    
+
+    def _explode_ship(self):
+        # Swap ship for a copy of the crash template model, then copy over properties
+        ship = self.ship
+        self.ship = self.shipCrashTemplate.clone()
+        self.ship.x = ship.x
+        self.ship.y = ship.y
+        self.ship.ax = ship.ax
+        self.ship.ay = ship.ay
+        self.ship.deg = ship.deg
+        self.ship.tumble = ship.tumble
+        self.ship.lives = ship.lives
+        self.ship.exp = 1
+        # Erase old ship
+        ship.colour = ship.back_colour
+        self._update_object(ship, False, self.debug)
+        # Activate exhaust particles as explosion
+        self._init_exhaust(True)
+
     def _check_object_collision(self, objPoint, objPerimeter):
         """ Tests for collision between a point and the perimeter of an object.
             For bullets versus ship or bullets versus asteroids.
-            If the point object has a collision radious this is used in addition
-            so the perimeter of the ship touching an asteroid triggers a collision.
         """
         impact = False
 
@@ -1004,12 +1097,6 @@ class AsteroidsGame:
         sepX = objPoint.x - objPerimeter.x
         sepY = objPoint.y - objPerimeter.y
         collDistance = objPerimeter.coll
-        if getattr(objPoint, "type", 0) > 0:
-            if objPoint.type ==  Obj_Types.SHIP:
-                # Use 70% of ship shield diameter for ship to any other large object collision detection
-                collDistance += int(objPoint.coll * 0.7)
-            else:
-                collDistance += objPoint.coll
 
         while impact == False and case < 4:
             # Test if objects are close enough in either x or y for potential collision
@@ -1060,9 +1147,10 @@ class AsteroidsGame:
 
         return impact
 
-    def _move_asteroids(self):
+    def _move_collide(self):
         """Move asteroids and check collisions with ship, including over screen edge wrapping."""
         self.asteroid_count = 0
+        shipCollision = False
         for i in range(0, len(self.asteroids)):
             self.asteroid_count += (self.asteroids[i].active == True)
             if self.asteroids[i].active:
@@ -1080,9 +1168,6 @@ class AsteroidsGame:
                             other = self.asteroids[j]
                         else:
                             other = self.ship
-                            # Only consider ship for bounce if shield is up
-                            if other.shields_on == False:
-                                continue
 
                         if other.active and other.exp == 0:
                             # Potential collision object
@@ -1091,6 +1176,7 @@ class AsteroidsGame:
                             rd = primary.coll + other.coll
                             sep_x = other.x - primary.x
                             sep_y = other.y - primary.y
+                            sep = 0
                             while case < 4 and collision == False:
                                 sep = 0.0
                                 sep_x = other.x - primary.x
@@ -1137,50 +1223,67 @@ class AsteroidsGame:
 
                             if collision:
                                 # Collision detected
-                                ax = sep_x
-                                ay = sep_y
+                                overlap = (primary.size + other.size) / (2 * sep)
+                                ax = 1000 * sep_x / sep
+                                ay = 1000 * sep_y / sep
+                                if self.debug:
+                                    print(f"sep:{sep:.1f}, overlap:{overlap:.4f}, velP:{sqrt(primary.ax**2 + primary.ay**2):.1f}, velO:{sqrt(other.ax**2 + other.ay**2):.1f}")
+                                # Slightly inflate pre_power calculated value based on amount of overlap, so objects with more 
+                                # overlap are pushed apart with more force, preventing clustering
+                                pre_power = (sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)) * (1+overlap/32)
 
                                 # Asteroid to ship collision
                                 if i+1 == j:
-                                    astDiv =  10000
-                                    shipDiv =  12000 * self.asteroid_count
-                                    pre_power = sqrt((primary.ax * self.asteroid_count // 4)**2 + (primary.ay * self.asteroid_count // 4)**2) + sqrt(other.ax**2 + other.ay**2)
-                                    # Extend shield time when a ship collision occurs
-                                    self._shields_up()
-                                    # Transfer rotational force from asteroid to ship
-                                    self.ship.tumble -= (primary.tumble * primary.coll * 4) // self.SCALE
+                                    secDiv =  600 # The larger this value the more velocity the ship gives asteroids it collides with
+                                    primDiv = 1000
+                                    # Extend shield time if on when a ship collision occurs
+                                    if self.ship.shields_on:
+                                        if self.debug:
+                                            print(f"Pre-collision  (ax-ay-vel),Ship,{self.ship.ax},{self.ship.ay},{sqrt(self.ship.ax**2 + self.ship.ay**2):.2f},Rock,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f}")
+                                        # Transfer rotational force from asteroid to ship
+                                        self.ship.tumble -= primary.tumble * primary.coll // 1600
+                                        self._shields_up()
+                                    else:
+                                        shipCollision = True
+                                        # Transfer smaller rotational force from asteroid to ship as it is disintegrating
+                                        self.ship.tumble -= primary.tumble * primary.coll // 6000
+                                        # Slow ship down
+                                        other.ax //= 2
+                                        other.ay //= 2
+                                else:
+                                    secDiv = 1000
+                                    primDiv = 1000
                                     if self.debug:
-                                        print(f"Ship post collision tumble: {self.ship.tumble}")
-                                else:
-                                    astDiv = 1000
-                                    shipDiv = 1000
-                                    pre_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
+                                        print(f"Pre-collision  (ax-ay-vel),Prim,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f},Othr,{other.ax},{other.ay},{sqrt(other.ax**2 + other.ay**2):.2f}")
 
-                                primary.ax -= ax * other.coll // shipDiv
-                                primary.ay -= ay * other.coll // shipDiv
-                                other.ax += ax * primary.coll // astDiv
-                                other.ay += ay * primary.coll // astDiv
+                                if i+1 != j or self.ship.shields_on:
+                                    # Apply momentum from each object to the other on collision (if not ship crashing)
+                                    primary.ax -= int(ax * other.coll / primDiv)
+                                    primary.ay -= int(ay * other.coll / primDiv)
+                                    other.ax += int(ax * primary.coll / secDiv)
+                                    other.ay += int(ay * primary.coll / secDiv)
 
-                                if i+1 == j:
-                                    # Adjust for speed of asteroids over ship
-                                    post_power = sqrt((primary.ax * self.asteroid_count // 4)**2 + (primary.ay * self.asteroid_count // 4)**2) + sqrt(other.ax**2 + other.ay**2)
-                                else:
+
+                                    # Adjust overall power if it was not the same as before the collision
                                     post_power = sqrt(primary.ax**2 + primary.ay**2) + sqrt(other.ax**2 + other.ay**2)
-
-                                if post_power > 0.0:
-                                    scale = pre_power / post_power
-                                    primary.ax *= scale
-                                    primary.ay *= scale
-                                    other.ax *= scale
-                                    other.ay *= scale
+                                    if post_power > 0.0:
+                                        scale = pre_power / post_power
+                                        primary.ax = int(primary.ax * scale)
+                                        primary.ay = int(primary.ay * scale)
+                                        other.ax = int(other.ax * scale)
+                                        other.ay = int(other.ay * scale)
+                                    if self.debug:
+                                        if i+1 == j:
+                                            print(f"Post-collision (ax-ay-vel),Ship,{self.ship.ax},{self.ship.ay},{sqrt(self.ship.ax**2 + self.ship.ay**2):.2f},Rock,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f}")
+                                        else:
+                                            print(f"Post-collision (ax-ay-vel),Prim,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f},Othr,{other.ax},{other.ay},{sqrt(other.ax**2 + other.ay**2):.2f}")
 
                 self._update_object(self.asteroids[i], (self.asteroids[i].exp > 0), self.debug)
-                # Check for ship impact with asteroid (if both at active)
-                if (self.ship.shields_on == False and self.ship.exp == 0 and self.asteroids[i].exp == 0
-                    and self._check_object_collision(self.ship, self.asteroids[i]) 
-                ):
+                
+                # Check for ship impact with asteroid
+                if shipCollision:
                     # Start ship explosion
-                    self.ship.exp = 1
+                    self._explode_ship()
                 # Terminate asteroid explosion if slow frame rate
                 if (self.fps < 14 and self.asteroids[i].exp > 8):
                     self.asteroids[i].exp = 60
@@ -1315,6 +1418,7 @@ class AsteroidsGame:
     def _shields_up(self):
         self.ship.shields_on = True
         self.shield_was_on = True
+        self.ship.coll = self.ship.size * 10 # Expand collision boundary to just a little over ship extent
         self.shield_on_tick = self.display.ticks_us()
     
     def initialize(self):
@@ -1344,6 +1448,8 @@ class AsteroidsGame:
                 keys += " R"
             if self.display.is_key_held(self.KEY_UP):
                 keys += " U"
+            if self.display.is_key_held(self.KEY_DOWN):
+                keys += " D"
             if self.display.is_key_held(self.KEY_FIRE):
                 keys += " F"
             if self.display.is_key_held(self.KEY_SHIELD):
@@ -1352,6 +1458,9 @@ class AsteroidsGame:
                 keys += " T"
             self.display.fill_rect(10, self.MAXSCREEN_Y - 30, self.display.fontWidth * 36, self.display.fontHeight + 5, self.backcolour)
             self.display.text(f"keys:{keys} fps:({self.title_fps}){fps} payl:{self.total_rock_payload} peak:{self.peak_rock_payload}", 12, self.MAXSCREEN_Y - 25, self.display.blue)
+        # else:
+        #     self.display.fill_rect(10, self.MAXSCREEN_Y - 30, self.display.fontWidth * 4, self.display.fontHeight + 5, self.backcolour)
+        #     self.display.text(f"{fps}", 12, self.MAXSCREEN_Y - 25, self.display.blue)
 
         # Prevent zero value on frame before timing starts
         if fps == 0:
@@ -1362,8 +1471,9 @@ class AsteroidsGame:
     def update(self):
         """Update and render the game. Call this every frame."""
         if self.game_mode == GAME_MODE.PLAY:
+            self.display.fill_rect(0, 0, self.display.fontWidth * 6, self.display.fontHeight + 4, self.backcolour)
             self._show_score(1)    # Redraw score first as it blanks the area behind each digit
-            self._move_asteroids() # This resets asteroid_count to number active as it changes during game   
+            self._move_collide() # This resets asteroid_count to number active as it changes during game   
             self._ship_condition() # Animates ship explosion, ends life and resets if fully exploded
             self._update_object(self.ship, self.ship.exp > 0)
             self._move_miss_new()
@@ -1375,11 +1485,12 @@ class AsteroidsGame:
             self.rfire += 1 # Increment frames since last fired counter
 
             # Check need to add rocks every x seconds
-            if self.display.ticks_diff(self.display.ticks_ms(), self.last_payload_count_tick) > 5000:
+            if self.display.ticks_diff(self.display.ticks_ms(), self.last_payload_count_tick) > 5000 or self.display.ticks_ms() < self.last_payload_count_tick:
                 self.total_rock_payload = self._calc_total_rock_payload()
-                if self.addingRocks == False and self.total_rock_payload < self.peak_rock_payload // 2:
+                if self.addingRocks == False and self.total_rock_payload < max(self.peak_rock_payload // 2,1):
                     # Half peak rock payload reached, so set flag to start adding rocks
                     self.addingRocks = True
+                    self.level += 1
                     # Increase peak payload by one rocks worth (MAYBE TOO MUCH?!)
                     self.peak_rock_payload += (2 ** self.asteroid_max_size) // 2
 
@@ -1395,11 +1506,16 @@ class AsteroidsGame:
                             size = self.SCALE * self.asteroid_max_size + 1
 
             # Check if shield should be turned off
-            if self.ship.shields_on and self.display.ticks_diff(self.display.ticks_us(), self.shield_on_tick) > 2000000:
-                self.ship.shields_on = False
-                self.shield_off_tick = self.display.ticks_us()
+            if self.ship.shields_on:
+                shieldAge = self.display.ticks_diff(self.display.ticks_us(), self.shield_on_tick)
+                self.ship.shield_pwr = 30 * shieldAge // self.shield_max_time
+                if shieldAge > self.shield_max_time:
+                    self.ship.shield_pwr = 30
+                    self.ship.shields_on = False
+                    self.shield_off_tick = self.display.ticks_us()
 
             self.fps = self._calc_fps()
+            self.fpsComp = 25 / self.fps
             self._buttons(self.fps)
         else:
             self.fps = self._calc_fps()
