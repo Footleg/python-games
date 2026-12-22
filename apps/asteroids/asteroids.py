@@ -609,6 +609,30 @@ class AsteroidsGame:
         obj.active = True
         self._perimeter(obj) # Set position randomly on screen perimeter
         obj.size = self.SCALE * self.asteroid_max_size + 1
+        rand = randint(1,12)
+        if self.level == 1:
+            # 33% chance of one size larger asteroid
+            if rand < 3:
+                obj.size += self.SCALE
+        elif self.level == 2:
+            # 50% chance of one size larger asteroid
+            if rand < 6:
+                obj.size += self.SCALE
+        elif self.level == 3:
+            # 50% chance of one size larger asteroid, 25% chance 2 larger
+            if rand < 6:
+                obj.size += self.SCALE
+            elif rand < 9:
+                obj.size += 2 * self.SCALE
+        else:
+            # 33% chance of one size larger asteroid, 33% chance 2 larger, 16% change +3
+            if rand < 4:
+                obj.size += self.SCALE
+            elif rand < 8:
+                obj.size += 2 * self.SCALE
+            elif rand < 10:
+                obj.size += 3 * self.SCALE
+            
         obj.calc_coll(self.hitbox_scale)
         obj.tumble = rotn[randint(0, 5)]
         obj.exp = 0
@@ -776,7 +800,7 @@ class AsteroidsGame:
             self._move_object(obj, explode)
             c = obj.colour
             if obj.exp > 1 and obj.size > 0:
-                if obj.hits > self.max_hits:
+                if obj.hits == 0:
                     c = self.white_shades[(60 - obj.exp)//2]
                 else:
                     c = self.grey2red_shades[(60 - obj.exp)//2]
@@ -1320,16 +1344,16 @@ class AsteroidsGame:
                                 overlap = (primary.size + other.size) / (2 * sep)
                                 if primary.hits >= 0 and other.hits >= 0:
                                     # Only count collision if both asteroids have been collision free (not overlapping)
-                                    if primary.hits >= 0:
-                                        primary.hits += 1
-                                    if other.hits >= 0:
-                                        other.hits += 1
-                                if primary.hits > self.max_hits or (other.type == Obj_Types.ASTEROID and other.hits > self.max_hits):
-                                    if primary.hits > self.max_hits:
+                                    if primary.hits > 0:
+                                        primary.hits -= 1
+                                    if other.hits > 0:
+                                        other.hits -= 1
+                                if primary.hits == 0 or (other.type == Obj_Types.ASTEROID and other.hits == 0):
+                                    if primary.hits == 0:
                                         if primary.size > self.SCALE + 1:
                                             self._split_asteroid(i)
                                         self._explode_asteroid(primary)
-                                    if other.type == Obj_Types.ASTEROID and other.hits > self.max_hits:
+                                    if other.type == Obj_Types.ASTEROID and other.hits == 0:
                                         if other.size > self.SCALE + 1:
                                             self._split_asteroid(j)
                                         self._explode_asteroid(other)
@@ -1389,7 +1413,7 @@ class AsteroidsGame:
                                                 print(f"Post-collision (ax-ay-vel),Prim,{primary.ax},{primary.ay},{sqrt(primary.ax**2 + primary.ay**2):.2f},Othr,{other.ax},{other.ay},{sqrt(other.ax**2 + other.ay**2):.2f}")
                     if collisionFree and primary.hits == -1:
                         # Object not in collision with anything, activate it for hit counting
-                        primary.hits = 0
+                        primary.hits = self.max_hits + 2 * primary.size // self.SCALE
 
                 self._update_object(self.asteroids[i], (self.asteroids[i].exp > 0), self.debug)
                 
