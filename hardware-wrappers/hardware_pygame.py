@@ -121,10 +121,10 @@ class Hardware_Wrapper:
         self.height = h
         self.circular = circular
         self.screen = pygame.display.set_mode((self.width, self.height))
-        pygame.display.set_caption("Tufty2350 Badge Emulator")
+        pygame.display.set_caption("Asteroids with Physics")
         self.font = pygame.freetype.SysFont('Arial', 12)
-        self.fontWidth = 14
-        self.fontHeight = 22
+        self.fontWidth = 8
+        self.fontHeight = 14
         self.black = [0, 0, 0]
         self.white = [255, 255, 255]
         self.red = [255, 0, 0]
@@ -139,6 +139,8 @@ class Hardware_Wrapper:
 
     def set_font(self, name, size):
         self.font = pygame.freetype.SysFont(name, size)
+        self.fontWidth = size * 50 // 100
+        self.fontHeight = size * 80 // 100
 
     def fill(self, color):
         self.screen.fill(color)

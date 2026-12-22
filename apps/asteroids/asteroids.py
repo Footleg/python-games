@@ -72,6 +72,7 @@
     DONE: Ship rotation should not stop unless reverse thrust applied. Just slow to smallest amount.
     DONE: Asteroids should slow ship when destroying it, so break up has reduced momentum from collision.
     DONE: Make missiles larger 2x2 pixels on higher resolution screens.
+    DONE: Show level messages on screen for a few seconds on each level start.
     TODO: Randomise the addition of new rocks so sometimes 2 smaller rocks spawn in place of one larger.
     TODO: Allow max rock size up to 10, but increment the max as a level difficultly as the game progresses.
     TODO: Rarely spawn a super large rock (based on screen size).
@@ -198,7 +199,7 @@ class AsteroidsGame:
         self.max_asteroids = int((max(2, int(sqrt(hardware.width * hardware.height) // (50 * 2**(self.asteroid_max_size-2))))) * (2**self.asteroid_max_size) * 8)
         self.max_missiles = hardware.width // 40
         self.max_hits = 2
-        self.debug = True
+        self.debug = False
         self.hitbox_scale = 0.98 # 1.0 is exact mean object size
         self.initial_lives = 3 # Initial number of lives
         self.max_asteroid_speed = 4800 # maximum speed of the smallest rock. Larger are proportionately slower
@@ -230,6 +231,9 @@ class AsteroidsGame:
         self.shield_on_tick = 0
         self.shield_off_tick = 0
         self.shield_max_time = 2_500_000
+        self.message = ""
+        self.message_on_tick = 0
+        self.message_show_time = 5_000_000
         
         # Game object lists
         self.bullets = []              # missile point list
@@ -531,6 +535,7 @@ class AsteroidsGame:
         self.num_asteroids = self.initial_asteroids    # number of asteroids to start level
         self._reset_asteroids() # This sets asteroid_count
         self._init_stars() # Stop stars motion if points have been used for explosions
+        self._show_screen_message(f"Level {self.level}",self.msg_y_pos,self.display.blue)
         # On first game start, calculate performance on this hardware
         if self.title_fps == 0:
             # Calc mean title fps
@@ -1516,7 +1521,6 @@ class AsteroidsGame:
             # Ship is exploding
             self.ship.exp += 1
             if self.ship.self_destruct:
-                # self.display.text("Player shot themselves!", self.MAXSCREEN_X // 2 - 118, self.MAXSCREEN_Y // 2, self.display.red)
                 if self.wrap_msgs:
                     self.scoreTracker.show_text(self.MAXSCREEN_Y // 2 - self.ySpacing, "Player shot", self.display.red)
                     self.scoreTracker.show_text(self.MAXSCREEN_Y // 2 + self.ySpacing, "themselves", self.display.red)
@@ -1528,7 +1532,23 @@ class AsteroidsGame:
         self.shield_was_on = True
         self.ship.coll = self.ship.size * 10 # Expand collision boundary to just a little over ship extent
         self.shield_on_tick = self.display.ticks_us()
-    
+
+    def _show_screen_message(self,msg,yPos,colour):
+        self.message = msg
+        self.message_colour = colour
+        self.message_yPos = yPos
+        self.message_on_tick = self.display.ticks_us()
+
+    def _display_active_message(self):
+        if self.display.ticks_diff(self.display.ticks_us(), self.message_on_tick) < self.message_show_time:
+            self.scoreTracker.show_text(self.message_yPos, self.message, self.message_colour)
+        elif len(self.message) > 0:
+            # Clear message
+            glyphW = self.bigScoreSize * 30 // self.SCALE
+            glyphH = self.bigScoreSize * 45 // self.SCALE
+            self.display.fill_rect((self.MAXSCREEN_X - len(self.message) * glyphW) // 2, self.message_yPos - glyphH // 2, len(self.message) * glyphW, glyphH, self.backcolour)
+            self.message = ""
+
     def initialize(self):
         """ Initialize the game. Call this after construction. 
             Called from the primary app, not from within the game.
@@ -1564,8 +1584,11 @@ class AsteroidsGame:
                 keys += " S"
             if self.display.is_key_held(self.KEY_RUN):
                 keys += " T"
-            self.display.fill_rect(10, self.MAXSCREEN_Y - 30, self.display.fontWidth * 36, self.display.fontHeight + 5, self.backcolour)
-            self.display.text(f"keys:{keys} fps:({self.title_fps}){fps} payl:{self.total_rock_payload} peak:{self.peak_rock_payload}", 12, self.MAXSCREEN_Y - 25, self.display.blue)
+            self.display.fill_rect(10, self.MAXSCREEN_Y - self.display.fontHeight - 14, self.display.fontWidth * 34, self.display.fontHeight + 8, self.backcolour)
+            self.display.text(f"Lvl:{self.level} fps:({self.title_fps}){fps} payl:{self.total_rock_payload} peak:{self.peak_rock_payload}", 12, self.MAXSCREEN_Y - 25, self.display.blue)
+            if self.peak_rock_payload > 0 :
+                self.display.fill_rect(0, self.MAXSCREEN_Y - 2, self.MAXSCREEN_X // 4, 2, self.backcolour)
+                self.display.fill_rect(0, self.MAXSCREEN_Y - 2, (self.total_rock_payload - self.peak_rock_payload // 2) * self.MAXSCREEN_X // (self.peak_rock_payload * 2), 2, self.display.yellow )
         # else:
         #     self.display.fill_rect(10, self.MAXSCREEN_Y - 30, self.display.fontWidth * 4, self.display.fontHeight + 5, self.backcolour)
         #     self.display.text(f"{fps}", 12, self.MAXSCREEN_Y - 25, self.display.blue)
@@ -1579,11 +1602,10 @@ class AsteroidsGame:
     def update(self):
         """Update and render the game. Call this every frame."""
         if self.game_mode == GAME_MODE.PLAY:
-            self.display.fill_rect(0, 0, self.display.fontWidth * 6, self.display.fontHeight + 4, self.backcolour)
-            self.display.text(f"Lvl:{self.level}", 6, 2, self.display.blue)
-            self._show_score(1)    # Redraw score first as it blanks the area behind each digit
-            self._move_collide() # This resets asteroid_count to number active as it changes during game   
-            self._ship_condition() # Animates ship explosion, ends life and resets if fully exploded
+            self._show_score(1)            # Redraw score first as it blanks the area behind each digit
+            self._display_active_message() # Redraw before vector objects as it blanks the area behind each digit on clearing message
+            self._move_collide()           # Process asteroids. Updates asteroid_count to number active.   
+            self._ship_condition()         # Animates ship explosion, ends life and resets if fully exploded
             self._update_object(self.ship, self.ship.exp > 0)
             self._move_miss_new()
             self.active_exhaust = self._show_exhaust()
@@ -1600,6 +1622,7 @@ class AsteroidsGame:
                     # Half peak rock payload reached, so set flag to start adding rocks
                     self.addingRocks = True
                     self.level += 1
+                    self._show_screen_message(f"Level {self.level}",self.msg_y_pos,self.display.blue)
                     # Increase peak payload by one rocks worth (MAYBE TOO MUCH?!)
                     self.peak_rock_payload += (2 ** self.asteroid_max_size) // 2
 
