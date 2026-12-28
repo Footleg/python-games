@@ -27,6 +27,7 @@ from time import sleep, time
 import threading
 import json
 from random import betavariate
+from math import hypot
 
 class Hardware_Wrapper:
     # Methods to wrap timing functions to implement equivalent to MicroPython utime methods
@@ -220,6 +221,10 @@ class Hardware_Wrapper:
         """Wrap random.betavariate, which is not available in MicroPython so requires a hardware abstraction"""
         return betavariate(alpha, beta)
     
+    def hypot(self, x, y):
+        """Wrap math.hypot, which is not available in MicroPython so requires a hardware abstraction"""
+        return hypot(x, y)
+
 class TIMER:
     # Define timer modes as constants
     ONE_SHOT = 0

@@ -217,7 +217,7 @@ class Hardware_Wrapper:
                 return d * v
             
     def betavariate(self, alpha, beta):
-        """Replacement for random.betavariate in MicroPython."""
+        """Replacement for random.betavariate, which is not available in MicroPython."""
         if alpha <= 0.0 or beta <= 0.0:
             raise ValueError("alpha and beta must be > 0")
 
@@ -232,3 +232,7 @@ class Hardware_Wrapper:
         y = self._gamma_unit(beta)
         total = x + y
         return 0.0 if total == 0.0 else x / total
+    
+    def hypot(self, x, y):
+        """Replacement for math.hypot, which is not available in MicroPython."""
+        return sqrt(x**2 + y**2)
