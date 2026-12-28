@@ -29,17 +29,18 @@ from asteroids import AsteroidsGame
 def main():
     """Main entry point for the game launcher."""
     # Create the display device with the resolution of your choice
-    display = Hardware_Wrapper(800, 600) # (240, 240, True) (320, 240) (320, 320, True) (400, 300) (480, 480) (640, 480) (800, 600) (1600, 960) (1920, 1080) 
+    display = Hardware_Wrapper(640, 480) # (240, 240, True) (320, 240) (320, 320, True) (400, 300) (480, 480) (640, 480) (800, 600) (1600, 960) (1920, 1080) (2500, 1360) (3800, 1960)
     
     # Set font size for this app
-    display.set_font('Arial', 28)
+    display.set_font('Arial', 16)
     
     # Create the game instance with the display
     game = AsteroidsGame(display)
     
     # Initialize the game
     game.initialize()
-
+    #game.debug = True
+    
     sleep_time = 0.01
     
     # Main game loop
