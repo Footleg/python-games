@@ -21,82 +21,6 @@
 # This version copyright (C) 2026 Paul Fretwell - aka 'Footleg'
 # 
 # Released under the [GPL-3.0 License](https://opensource.org/license/gpl-3.0).
-
-   FIXED: Prevent ship still being able to fire and thrust while its exploding.
-   FIXED: Exploding ship parts need to continue moving in the direction of the ship.
-   FIXED: Lives markers steal the A from GAME OVER message.
-   FIXED: Scores and Lives are not being displayed. Seem to be drawn and immediately cleared.
-   FIXED: Game Over text is not centred on all screen sizes.
-   FIXED: Thrust kills frame rate on Tufty badge. Limit if fps drops below 20
-   FIXED: Rate of ship slowing needs to be proportional to speed
-   FIXED: Hitbox of asteroids is too small, so ship appears to pass through them.
-   FIXED: Missiles can double hit asteroids, so a big rock splits and the same 
-          missile hits one of the children before being deactivated.
-   FIXED: Objects are not drawn across screen wrap boundaries, so larger rocks
-          suddenly jump from one side of the screen to the other. 
-   FIXED: Calculate total rock payload of game (total asteroids if all broke down to smallest).
-          Introduce a new rock if it falls below a threshold to avoid the almost empty screen
-          as rocks are taken out.
-   FIXED: Wrap object collision detection, so collisions are detected with wrapped
-          portions of asteroids, and wrapped portions can be hit by missiles.
-   FIXED: Measure fps in title sequence to set feature toggles if frame rate below a threshold.
-   FIXED: Increase rock minimum speed on each addition.
-   FIXED: Too many fragmenting asteroids kills fps. Reduce fragments when multiple hits.
-   FIXED: Hitboxes are square. Change to object centre distance basis.
-   FIXED: Ship to asteroid collisions use only centre point of ship, so parts of ship can pass 
-          through asteroids.
-   FIXED: Smallest asteroids are taken out of play before explosion animation.
-   FIXED: Ship can start game with rotational momentum from previous game.
-   FIXED: If you manage to shoot all the rocks, no new rocks spawn.
-   FIXED: Asteroids gain too much momentum on splitting. Especially the small ones.
-   FIXED: After entering a high score name, an additional letter explosion is triggered. Obvious on slower devices.
-   FIXED: Missiles live after the game restarts if on screen from last game.
-   FIXED: Ship is not destroyed when it collides with an asteroids and the asteroid is destroyed.
-    DONE: Replace red ship with bubble shield for protection. Make it possible to activate in game.
-    DONE: Asteroids can overlap when they split. Make them deflect off each other.
-    DONE: Make movement speed time based so not affected by frame rate.
-    DONE: Make shield stay on for a few seconds after the last bounce.
-    DONE: Add shield off period before allowing re-activation.
-    DONE: Splitting of asteroids does not conserve momentum. Needs replimentation.
-    DONE: Use wrapped collision detection for ship both for asteroids collisions and shield bounces.
-    DONE: Ship should be able to shoot itself.
-    DONE: Support circular screen wrapping.
-    DONE: Centre score and set spacing based on font size per hardware device.
-    DONE: Shrink life markers on smaller screens and move to bottom for circular screens.
-    DONE: Missiles travel too far on bigger screens, and are too closely spaced at slower frame rates.
-    DONE: Missiles pass through asteroids in the bottom left screen corner.
-    DONE: Add rotational momentum to ship.
-    DONE: Transfer rotation to ship on collision with asteroids.
-    DONE: Rewrite Vector Glyphs implementation to use dictionary of glyph objects
-    DONE: Add high scores saving.
-    DONE: Replace all text use with vector glyphs
-    DONE: Ship should fragment into more pieces when it is hit.
-    DONE: Ship rotation should not stop unless reverse thrust applied. Just slow to smallest amount.
-    DONE: Asteroids should slow ship when destroying it, so break up has reduced momentum from collision.
-    DONE: Make missiles larger 2x2 pixels on higher resolution screens.
-    DONE: Show level messages on screen for a few seconds on each level start.
-    DONE: Show level progress with a progress bar indicator.
-    DONE: Ship scores points when collision with asteroid destroys rock.
-    TODO: Randomise the addition of new rocks so sometimes 2 smaller rocks spawn in place of one larger.
-    TODO: Allow max rock size up to 10, but increment the max as a level difficultly as the game progresses.
-    TODO: Rarely spawn a super large rock (based on screen size).
-    TODO: Require larger rocks to take multiple hits to split them. Base points on hits and splits.
-    TODO: Titles very slow on Presto. Speed up on slower boards and get to high score entry faster.
-    TODO: Add flying saucer which shoots towards ship position. These bullets should also hit rocks, but 
-          not increment the score. This will force player to move.
-    TODO: Shooting flyling saucer should increment lives.
-    TODO: Hitboxes circles are not centred on mean distance of points from centre.
-    TODO: Missiles have ship velocity added to them, which means you can create 
-          stationary missiles when flying pointing backwards. These need to eventually expire.
-    TODO: Add special weapons. Massive promity pulse and cluster bombs.
-    TODO: Add multi-player support.
-
-    BUGS:
-    BUG: Ship can get stuck on asteroid in centre when respawned in. Need to detect this and move them away from each other.
-    BUG: Ship is a bit too large on 240 x 240
-    BUG: Collision circles are being wrapped in debug mode when wrapping is not applied due to low frame rates.
-    BUG: On level 2 on Presto I shot all the rocks and it never incremented to level 3.
-         (Possibly a tick roll-over bug which I may have now fixed)
 """ 
 from math import sin,cos,pi,radians,sqrt
 from random import random,randint
@@ -654,7 +578,7 @@ class AsteroidsGame:
         obj.exp = 0
         obj.hits = -1
         obj.colour = self.display.white
-        
+
         # Set random speed with minimum threshold
         while abs(obj.ax) + abs(obj.ay) < 120:
             obj.ax = randint(-400, 400)
